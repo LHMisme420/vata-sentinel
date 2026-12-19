@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,18 @@ from vata_sentinel.reporting.signing import canonical_json_bytes, load_public_ke
 from vata_sentinel.security import TargetAuthorizationPolicy, detect_prompt_injections
 
 EXCERPT_CAP = 2048  # mcp_authscan._common: body[:2048]
+MIN_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 61)
+MIN_AUTHSCAN_VERSION_STR = "1.1.61"
+_SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def _parse_semver(text: str | None) -> tuple[int, int, int] | None:
+    if not text:
+        return None
+    m = _SEMVER_RE.search(text)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
 def _b64d(text: str) -> bytes:
@@ -51,6 +64,7 @@ class MCPSIUAdapter:
             self.siu_repo_path = None
         self.timeout_seconds = timeout_seconds
         self._counter = 0
+        self._compat_cache: dict[str, Any] | None = None
 
     def _next_id(self, prefix: str = "ev-siu") -> str:
         self._counter += 1
@@ -64,6 +78,68 @@ class MCPSIUAdapter:
                 f"{self.siu_repo_path}:{existing}" if existing else str(self.siu_repo_path)
             )
         return env
+
+    def check_compatibility(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Inspect runtime mcp-siu and mcp-authscan availability and version compatibility."""
+        if self._compat_cache is not None and not refresh:
+            return dict(self._compat_cache)
+
+        probe_code = (
+            "import importlib.metadata as m, importlib.util as u, json\n"
+            "def ver(name):\n"
+            "    try:\n"
+            "        return m.version(name)\n"
+            "    except Exception:\n"
+            "        return None\n"
+            "def has_mod(name):\n"
+            "    try:\n"
+            "        return u.find_spec(name) is not None\n"
+            "    except Exception:\n"
+            "        return False\n"
+            "print(json.dumps({"
+            "'siu_importable': has_mod('mcp_siu'), "
+            "'siu_version': ver('mcp-siu'), "
+            "'authscan_version': ver('mcp-authscan'), "
+            "'authscan_verify_available': has_mod('mcp_authscan.verify')"
+            "}))\n"
+        )
+        try:
+            proc = subprocess.run(
+                [self.python_executable, "-c", probe_code],
+                capture_output=True,
+                text=True,
+                timeout=min(self.timeout_seconds, 10.0),
+                env=self._subprocess_env(),
+                check=False,
+            )
+            probe = json.loads((proc.stdout or "").strip()) if proc.returncode == 0 else {}
+            if not isinstance(probe, dict):
+                probe = {}
+        except Exception:
+            probe = {}
+
+        siu_available = bool(probe.get("siu_importable", False))
+        siu_version = probe.get("siu_version")
+        authscan_version = probe.get("authscan_version")
+        authscan_verify_available = bool(probe.get("authscan_verify_available", False))
+        parsed_authscan = _parse_semver(authscan_version if isinstance(authscan_version, str) else None)
+        meets_min = bool(parsed_authscan and parsed_authscan >= MIN_AUTHSCAN_VERSION)
+        native_supported = bool(siu_available and authscan_verify_available and meets_min)
+        version_skew = bool(authscan_version is not None and not native_supported)
+
+        info: dict[str, Any] = {
+            "siu_available": siu_available,
+            "siu_version": siu_version or ("repo-checkout" if self.siu_repo_path is not None else None),
+            "siu_source": str(self.siu_repo_path) if self.siu_repo_path is not None else "installed",
+            "authscan_version": authscan_version,
+            "authscan_verify_available": authscan_verify_available,
+            "min_authscan_version": MIN_AUTHSCAN_VERSION_STR,
+            "authscan_meets_min_version": meets_min,
+            "native_verify_supported": native_supported,
+            "version_skew_detected": version_skew,
+        }
+        self._compat_cache = dict(info)
+        return info
 
     def _run_siu_module(self, module: str, args: list[str]) -> tuple[int | None, dict[str, Any] | None, str]:
         cmd = [self.python_executable, "-m", module, *args]
@@ -113,6 +189,8 @@ class MCPSIUAdapter:
             if k in counts and int(counts[k]) != observed.get(k, 0):
                 flags.append({"id": "H03_COUNTS_FORGED", "kind": "HARD", "detail": f"counts[{k}]={counts[k]} != observed {observed.get(k, 0)}"})
                 break
+        if "in_scope" in counts and int(counts["in_scope"]) != len(scored):
+            flags.append({"id": "H03_COUNTS_FORGED", "kind": "HARD", "detail": f"counts[in_scope]={counts['in_scope']} != len(scored)={len(scored)}"})
         findings = report.get("findings") if isinstance(report.get("findings"), list) else []
         if "findings_count" in report and int(report["findings_count"]) != len(findings):
             flags.append({"id": "H03_COUNTS_FORGED", "kind": "HARD", "detail": f"findings_count={report['findings_count']} != len(findings)={len(findings)}"})
@@ -257,6 +335,9 @@ class MCPSIUAdapter:
                     )
                 )
 
+        # 0. Inspect runtime version/capability compatibility
+        compat = self.check_compatibility()
+
         # 1. Invoke real mcp-siu CLI
         cli_args = [str(resolved)]
         if resolved_keys is not None:
@@ -266,12 +347,27 @@ class MCPSIUAdapter:
         limitations: list[str] = []
         cli_verdict = (siu_out or {}).get("verdict") if isinstance(siu_out, dict) else None
         cli_flags = (siu_out or {}).get("flags") if isinstance(siu_out, dict) else []
+        native_delegation_used = bool(
+            compat.get("native_verify_supported")
+            and rc is not None
+            and isinstance(siu_out, dict)
+            and cli_verdict in ("CLEAN", "SUSPECT", "COMPROMISED")
+        )
 
         if rc is None or siu_out is None:
             limitations.append(f"mcp-siu CLI invocation failed: {err}")
         elif cli_verdict == "INDETERMINATE":
             reason = str(siu_out.get("reason") or "INDETERMINATE")
-            limitations.append(f"mcp-siu CLI returned INDETERMINATE ({reason}); supplemented with fail-closed Ed25519/structural verification.")
+            if compat.get("version_skew_detected"):
+                limitations.append(
+                    f"mcp-siu CLI returned INDETERMINATE ({reason}) due to mcp-authscan version skew "
+                    f"(installed={compat.get('authscan_version')}, required>={MIN_AUTHSCAN_VERSION_STR}); "
+                    f"supplemented with fail-closed Ed25519/structural verification."
+                )
+            else:
+                limitations.append(
+                    f"mcp-siu CLI returned INDETERMINATE ({reason}); supplemented with fail-closed Ed25519/structural verification."
+                )
 
         # 2. Fail-closed deterministic structural & cryptographic checks
         local_flags, sig_verified = self._deterministic_authscan_integrity_checks(report_obj, trusted_keys)
@@ -298,7 +394,7 @@ class MCPSIUAdapter:
                         detail=f"Signature verification failed for {resolved.name}.",
                     )
                 )
-        elif cli_verdict == "CLEAN" or (sig_verified and not soft_flags):
+        elif (cli_verdict == "CLEAN" and not soft_flags) or (sig_verified and not soft_flags):
             status = VerificationStatus.VERIFIED
             effective_verdict = "CLEAN"
         elif cli_verdict == "SUSPECT" or soft_flags:
@@ -308,6 +404,12 @@ class MCPSIUAdapter:
         else:
             status = VerificationStatus.UNVERIFIED
             effective_verdict = "INDETERMINATE"
+
+        compat_details = {
+            **compat,
+            "native_delegation_used": native_delegation_used,
+            "fallback_verification_used": not native_delegation_used,
+        }
 
         summary = (
             f"SIU report verification for {resolved.name}: verdict={effective_verdict}, "
@@ -330,6 +432,7 @@ class MCPSIUAdapter:
                     "siu_cli_output": siu_out,
                     "local_flags": local_flags,
                     "signature_verified": sig_verified,
+                    "compatibility": compat_details,
                 },
                 limitations=limitations,
             ),

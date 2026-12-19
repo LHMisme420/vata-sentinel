@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,6 +18,21 @@ from vata_sentinel.security import (
     TargetAuthorizationPolicy,
     detect_prompt_injections,
 )
+
+MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 61)
+MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR = "1.1.61"
+_SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def parse_semver(text: str | None) -> tuple[int, int, int] | None:
+    """Extract the first X.Y.Z semantic version tuple from text, or None."""
+    if not text:
+        return None
+    m = _SEMVER_RE.search(text)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
 
 # Verified exit codes from mcp-authscan/EXIT_CODES.md (Contract 2026.11.02.3)
 AUTHSCAN_EXIT_CODES: dict[int, str] = {
@@ -50,6 +66,51 @@ class MCPAuthScanAdapter:
 
     def _file_sha256(self, path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def detect_cli_version(self) -> dict[str, Any]:
+        """Inspect the configured mcp-authscan CLI version without mutating state."""
+        try:
+            proc = subprocess.run(
+                [self.binary, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=min(self.timeout_seconds, 10.0),
+                check=False,
+            )
+        except FileNotFoundError:
+            return {
+                "binary": self.binary,
+                "available": False,
+                "version": None,
+                "supports_siu_verify": False,
+                "min_siu_version": MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR,
+                "raw_output": "",
+                "error": f"Binary not found: {self.binary!r}",
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "binary": self.binary,
+                "available": False,
+                "version": None,
+                "supports_siu_verify": False,
+                "min_siu_version": MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR,
+                "raw_output": "",
+                "error": "Version check timed out",
+            }
+
+        combined = ((proc.stdout or "") + " " + (proc.stderr or "")).strip()
+        parsed = parse_semver(combined)
+        version_str = f"{parsed[0]}.{parsed[1]}.{parsed[2]}" if parsed else None
+        supports_verify = bool(parsed and parsed >= MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION)
+        return {
+            "binary": self.binary,
+            "available": proc.returncode == 0,
+            "version": version_str,
+            "supports_siu_verify": supports_verify,
+            "min_siu_version": MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR,
+            "raw_output": combined[:200],
+            "error": None if proc.returncode == 0 else f"Exit code {proc.returncode}",
+        }
 
     def build_cli_command(
         self,

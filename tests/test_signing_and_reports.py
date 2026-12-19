@@ -104,12 +104,15 @@ def test_forged_signature_and_unknown_key_fail_closed() -> None:
 
 
 def test_signature_wire_compatible_with_real_mcp_siu_opsign() -> None:
-    siu_path = Path("/workspace/mcp-siu")
-    if not siu_path.is_dir():
-        return
-    if str(siu_path) not in sys.path:
-        sys.path.insert(0, str(siu_path))
-    from mcp_siu.opsign import verify_record
+    try:
+        from mcp_siu.opsign import verify_record
+    except ImportError:
+        siu_path = Path("/workspace/mcp-siu")
+        if not siu_path.is_dir():
+            return
+        if str(siu_path) not in sys.path:
+            sys.path.insert(0, str(siu_path))
+        from mcp_siu.opsign import verify_record
 
     report, pub_keys = _make_signed_report()
     ok, kid, why = verify_record(report, pub_keys)
