@@ -417,6 +417,18 @@ class MCPAuthScanAdapter:
             if p.get("status") == "FAIL"
         ]
 
+        # Per-probe outcomes so qualification can require DIRECT evidence that a specific
+        # probe passed or failed (never inferred from aggregate PASS/FAIL counts).
+        probe_results = [
+            {
+                "probe_id": p.get("probe_id"),
+                "name": p.get("name"),
+                "status": str(p.get("status", "")),
+            }
+            for p in probes
+            if isinstance(p, dict)
+        ]
+
         details: dict[str, Any] = {
             "target": parsed.get("target"),
             "schema_version": parsed.get("schema_version"),
@@ -429,6 +441,7 @@ class MCPAuthScanAdapter:
             "findings_count": len(findings),
             "findings": findings,
             "failed_probes": failed_probes,
+            "probe_results": probe_results,
             "not_tested": not_tested,
             "has_signature": bool(parsed.get("signature") or parsed.get("operator_signature")),
             "report_hash": parsed.get("report_hash") or parsed.get("hash"),

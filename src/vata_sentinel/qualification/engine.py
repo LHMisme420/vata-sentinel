@@ -31,15 +31,148 @@ class EvidenceQualificationEngine:
     ) -> list[QualifiedFinding]:
         return [self.qualify_claim(c, evidence_records) for c in claims]
 
-    def _matches_artifact(self, record: EvidenceRecord, expected_artifact: str | None) -> bool:
-        if not expected_artifact:
-            return True
+    # ------------------------------------------------------------------
+    # Artifact identity / association (never by bare filename alone)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_url(value: str) -> bool:
+        return value.startswith(("http://", "https://"))
+
+    @classmethod
+    def _canonical_uri(cls, uri: str) -> str:
+        """Full normalized provenance identifier: URL as-is, otherwise resolved absolute path."""
+        if not uri:
+            return ""
+        if cls._is_url(uri):
+            return uri.rstrip("/")
         try:
-            if Path(record.artifact_uri).name == Path(expected_artifact).name:
-                return True
+            return str(Path(uri).expanduser().resolve())
         except Exception:
-            pass
-        return expected_artifact in record.artifact_uri
+            return uri
+
+    @staticmethod
+    def _looks_like_sha256(value: str) -> bool:
+        v = value.lower()
+        if v.startswith("sha256:"):
+            v = v[len("sha256:"):]
+        return len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+    @staticmethod
+    def _norm_sha(value: str) -> str:
+        v = value.lower()
+        return v[len("sha256:"):] if v.startswith("sha256:") else v
+
+    @classmethod
+    def _record_digests(cls, record: EvidenceRecord) -> set[str]:
+        digests = set()
+        if record.sha256:
+            digests.add(cls._norm_sha(str(record.sha256)))
+        rh = record.details.get("report_hash") if isinstance(record.details, dict) else None
+        if isinstance(rh, str) and rh:
+            digests.add(cls._norm_sha(rh))
+        return digests
+
+    @classmethod
+    def _same_artifact(cls, a: EvidenceRecord, b: EvidenceRecord) -> bool:
+        """Two evidence records describe the same artifact iff canonical provenance AND raw SHA-256 agree."""
+        if cls._canonical_uri(a.artifact_uri) != cls._canonical_uri(b.artifact_uri):
+            return False
+        return bool(a.sha256) and a.sha256 == b.sha256
+
+    def _expected_matches_record(self, record: EvidenceRecord, expected: str) -> bool | None:
+        """Strong-identifier match. Returns None when `expected` is a bare filename (weak identifier)."""
+        if expected == record.evidence_id:
+            return True
+        if self._looks_like_sha256(expected):
+            return self._norm_sha(expected) in self._record_digests(record)
+        if self._is_url(expected):
+            return self._canonical_uri(record.artifact_uri) == self._canonical_uri(expected)
+        exp_path = Path(expected)
+        if exp_path.is_absolute():
+            return self._canonical_uri(record.artifact_uri) == self._canonical_uri(expected)
+        if len(exp_path.parts) > 1:
+            # Relative path with directory components: require a full trailing-component match.
+            rec_parts = Path(self._canonical_uri(record.artifact_uri)).parts
+            exp_parts = tuple(part for part in exp_path.parts if part != ".")
+            return len(rec_parts) >= len(exp_parts) and tuple(rec_parts[-len(exp_parts):]) == exp_parts
+        return None  # bare filename
+
+    def _select_for_claim(
+        self,
+        claim: InvestigationClaim,
+        candidates: list[EvidenceRecord],
+        evidence_records: list[EvidenceRecord],
+    ) -> tuple[list[EvidenceRecord], list[str]]:
+        """Select candidate records for a claim using strong identifiers.
+
+        A bare filename in ``expected_artifact`` is accepted ONLY when it is unambiguous across all
+        collected evidence (every record carrying that filename refers to one canonical artifact).
+        If two different artifacts share the filename (e.g. dir_a/report.json and dir_b/report.json),
+        nothing is associated and an explicit ambiguity limitation is returned (fail closed).
+        """
+        expected = claim.expected_artifact
+        if not expected:
+            return list(candidates), []
+
+        # Evidence-ID or digest references are strong identifiers for the whole selection,
+        # even though they contain no path separator.
+        known_ids = {r.evidence_id for r in evidence_records}
+        if expected in known_ids:
+            anchor = next(r for r in evidence_records if r.evidence_id == expected)
+            return [r for r in candidates if r is anchor or self._same_artifact(r, anchor)], []
+        if self._looks_like_sha256(expected):
+            digest = self._norm_sha(expected)
+            by_digest = [r for r in candidates if digest in self._record_digests(r)]
+            anchors = [r for r in evidence_records if digest in self._record_digests(r)]
+            identities = {self._canonical_uri(r.artifact_uri) for r in anchors}
+            if len(identities) > 1:
+                return [], [
+                    f"expected_artifact digest {expected!r} matches {len(identities)} distinct artifact "
+                    "locations; reference the artifact by full path or evidence ID."
+                ]
+            extra = [r for r in candidates if r not in by_digest and any(self._same_artifact(r, a) for a in anchors)]
+            return by_digest + extra, []
+
+        strong: list[EvidenceRecord] = []
+        weak_possible = False
+        for rec in candidates:
+            m = self._expected_matches_record(rec, expected)
+            if m is None:
+                weak_possible = True
+            elif m:
+                strong.append(rec)
+        if not weak_possible:
+            return strong, []
+
+        # Bare filename: check ambiguity across ALL evidence records.
+        identities = {
+            self._canonical_uri(r.artifact_uri)
+            for r in evidence_records
+            if Path(r.artifact_uri).name == Path(expected).name
+        }
+        if len(identities) > 1:
+            return [], [
+                f"expected_artifact {expected!r} is a bare filename shared by {len(identities)} distinct "
+                "artifacts; refusing filename-only association. Reference the artifact by full path, "
+                "SHA-256, or evidence ID."
+            ]
+        matched = [r for r in candidates if Path(r.artifact_uri).name == Path(expected).name]
+        return matched, []
+
+    def _ambiguous_finding(
+        self,
+        claim: InvestigationClaim,
+        notes: list[str],
+    ) -> QualifiedFinding:
+        return QualifiedFinding(
+            claim_id=claim.claim_id,
+            claim=claim.claim,
+            verdict=ClaimVerdict.NOT_ESTABLISHED,
+            evidence_ids=[],
+            provenance=[],
+            reasoning="Claim references an artifact by an ambiguous filename; evidence could not be uniquely associated.",
+            limitations=list(notes),
+        )
 
     def qualify_claim(
         self,
@@ -64,18 +197,30 @@ class EvidenceQualificationEngine:
         claim: InvestigationClaim,
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
-        relevant_as = [
-            e
-            for e in evidence_records
-            if e.kind in ("authscan_report", "authscan_live_scan")
-            and self._matches_artifact(e, claim.expected_artifact)
-        ]
-        relevant_siu = [
-            e
-            for e in evidence_records
-            if e.kind == "siu_report_verification"
-            and self._matches_artifact(e, claim.expected_artifact)
-        ]
+        as_candidates = [e for e in evidence_records if e.kind in ("authscan_report", "authscan_live_scan")]
+        siu_candidates = [e for e in evidence_records if e.kind == "siu_report_verification"]
+        relevant_as, ambig_notes = self._select_for_claim(claim, as_candidates, evidence_records)
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
+        if relevant_as:
+            # Associate MCP-SIU verification records with the AuthScan artifact by canonical
+            # provenance path AND raw artifact SHA-256, never by filename.
+            relevant_siu = [
+                s for s in siu_candidates if any(self._same_artifact(s, a) for a in relevant_as)
+            ]
+        else:
+            relevant_siu, siu_notes = self._select_for_claim(claim, siu_candidates, evidence_records)
+            if siu_notes:
+                return self._ambiguous_finding(claim, siu_notes)
+        distinct_artifacts = {self._canonical_uri(e.artifact_uri) for e in relevant_as}
+        if len(distinct_artifacts) > 1:
+            return self._ambiguous_finding(
+                claim,
+                [
+                    f"Claim matches {len(distinct_artifacts)} distinct AuthScan artifacts; refusing to "
+                    "combine evidence across artifacts. Reference one artifact by full path, SHA-256, or evidence ID."
+                ],
+            )
         all_rel = relevant_as + relevant_siu
         if not relevant_as:
             return QualifiedFinding(
@@ -147,19 +292,59 @@ class EvidenceQualificationEngine:
                 limitations=limitations,
             )
 
-        # If target probe was explicitly PASS in verified report, claim is CONTRADICTED
-        if target_probe and as_rec.details.get("counts", {}).get("PASS", 0) > 0:
+        # CONTRADICTED for a specific probe requires DIRECT evidence that THIS probe passed:
+        # an explicit probe record for the requested probe/check with status == "PASS".
+        # Aggregate PASS counts elsewhere in the report are never used to infer this.
+        if target_probe:
+            probe_results = as_rec.details.get("probe_results")
+            probe_results = probe_results if isinstance(probe_results, list) else []
+            requested = [
+                p
+                for p in probe_results
+                if isinstance(p, dict)
+                and (p.get("name") == target_probe or str(p.get("probe_id")) == str(target_probe))
+            ]
+            statuses = sorted({str(p.get("status", "")).upper() for p in requested})
+            if requested and statuses == ["PASS"]:
+                return QualifiedFinding(
+                    claim_id=claim.claim_id,
+                    claim=claim.claim,
+                    verdict=ClaimVerdict.CONTRADICTED,
+                    evidence_ids=[e.evidence_id for e in all_rel],
+                    provenance=[e.to_provenance() for e in all_rel],
+                    reasoning=(
+                        f"Verified AuthScan report ({as_rec.evidence_id}) authenticated by MCP-SIU "
+                        f"({siu_verified[0].evidence_id}) records probe {target_probe!r} with status PASS."
+                    ),
+                    limitations=limitations,
+                )
+            if not requested:
+                not_tested = as_rec.details.get("not_tested") or []
+                where = (
+                    "listed in not_tested"
+                    if any(str(x) == str(target_probe) for x in not_tested)
+                    else "absent from the report's probe records"
+                )
+                observed = f"Requested probe {target_probe!r} was {where}"
+            else:
+                observed = f"Requested probe {target_probe!r} was recorded with status {statuses}"
             return QualifiedFinding(
                 claim_id=claim.claim_id,
                 claim=claim.claim,
-                verdict=ClaimVerdict.CONTRADICTED,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
                 evidence_ids=[e.evidence_id for e in all_rel],
                 provenance=[e.to_provenance() for e in all_rel],
                 reasoning=(
-                    f"Verified AuthScan report ({as_rec.evidence_id}) authenticated by MCP-SIU "
-                    f"({siu_verified[0].evidence_id}) recorded no FAIL for probe {target_probe!r}."
+                    f"Verified AuthScan report ({as_rec.evidence_id}) did not directly observe probe "
+                    f"{target_probe!r} as PASS or FAIL; PASS results for other probes are not evidence about it."
                 ),
-                limitations=limitations,
+                limitations=sorted(
+                    set(limitations)
+                    | {
+                        f"{observed}; the requested probe was not directly observed as PASS or FAIL, "
+                        "so the claim is neither supported nor contradicted."
+                    }
+                ),
             )
 
         return QualifiedFinding(
@@ -178,12 +363,27 @@ class EvidenceQualificationEngine:
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
         """Qualify a claim asserting that a specific AuthScan report is authentic/untampered."""
-        relevant = [
+        candidates = [e for e in evidence_records if e.kind in ("siu_report_verification", "authscan_report")]
+        relevant, ambig_notes = self._select_for_claim(claim, candidates, evidence_records)
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
+        # Pull in records for the same artifact (canonical path + raw SHA-256) that were selected
+        # via a strong identifier referring to only one side (e.g. an AuthScan evidence ID).
+        bound = [
             e
-            for e in evidence_records
-            if e.kind in ("siu_report_verification", "authscan_report")
-            and self._matches_artifact(e, claim.expected_artifact)
+            for e in candidates
+            if e not in relevant and any(self._same_artifact(e, r) for r in relevant)
         ]
+        relevant = relevant + bound
+        distinct_artifacts = {self._canonical_uri(e.artifact_uri) for e in relevant}
+        if claim.expected_artifact and len(distinct_artifacts) > 1:
+            return self._ambiguous_finding(
+                claim,
+                [
+                    f"Claim matches {len(distinct_artifacts)} distinct report artifacts; refusing to "
+                    "combine integrity evidence across artifacts."
+                ],
+            )
         siu_recs = [e for e in relevant if e.kind == "siu_report_verification"]
         if not siu_recs:
             return QualifiedFinding(
@@ -237,12 +437,11 @@ class EvidenceQualificationEngine:
         claim: InvestigationClaim,
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
-        relevant = [
-            e
-            for e in evidence_records
-            if e.kind == "siu_traffic_analysis"
-            and self._matches_artifact(e, claim.expected_artifact)
-        ]
+        relevant, ambig_notes = self._select_for_claim(
+            claim, [e for e in evidence_records if e.kind == "siu_traffic_analysis"], evidence_records
+        )
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
         if not relevant:
             return QualifiedFinding(
                 claim_id=claim.claim_id,
@@ -300,12 +499,11 @@ class EvidenceQualificationEngine:
         claim: InvestigationClaim,
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
-        relevant = [
-            e
-            for e in evidence_records
-            if e.kind == "siu_canary_verification"
-            and self._matches_artifact(e, claim.expected_artifact)
-        ]
+        relevant, ambig_notes = self._select_for_claim(
+            claim, [e for e in evidence_records if e.kind == "siu_canary_verification"], evidence_records
+        )
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
         if not relevant:
             return QualifiedFinding(
                 claim_id=claim.claim_id,
@@ -353,12 +551,8 @@ class EvidenceQualificationEngine:
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
         """Attribution or data-exfiltration claims without direct verified telemetry stay NOT_ESTABLISHED."""
-        relevant = [
-            e
-            for e in evidence_records
-            if self._matches_artifact(e, claim.expected_artifact)
-            and e.verification_status == VerificationStatus.VERIFIED
-        ]
+        selected, _ambig = self._select_for_claim(claim, list(evidence_records), evidence_records)
+        relevant = [e for e in selected if e.verification_status == VerificationStatus.VERIFIED]
         return QualifiedFinding(
             claim_id=claim.claim_id,
             claim=claim.claim,
@@ -381,11 +575,9 @@ class EvidenceQualificationEngine:
         evidence_records: list[EvidenceRecord],
     ) -> QualifiedFinding:
         """Generic evaluator supporting explicit 'supports' / 'contradicts' signals on verified records."""
-        relevant = [
-            e
-            for e in evidence_records
-            if self._matches_artifact(e, claim.expected_artifact)
-        ]
+        relevant, ambig_notes = self._select_for_claim(claim, list(evidence_records), evidence_records)
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
         verified = [e for e in relevant if e.verification_status == VerificationStatus.VERIFIED]
         contradicting = [
             e for e in verified if e.details.get("contradicts_claim_id") == claim.claim_id

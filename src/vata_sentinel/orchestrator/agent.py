@@ -178,12 +178,22 @@ class InvestigationOrchestrator:
                 )
                 break
 
-            if response.content:
-                messages.append(LLMMessage(role="assistant", content=response.content))
-
             if not response.tool_calls:
+                if response.content:
+                    messages.append(LLMMessage(role="assistant", content=response.content))
                 termination_reason = TerminationReason.CONVERGED
                 break
+
+            # Preserve the assistant turn WITH its original tool_calls before appending any
+            # role="tool" responses, so multi-turn OpenAI-compatible function calling replays
+            # a valid history (assistant tool_calls -> tool results referencing tool_call_id).
+            messages.append(
+                LLMMessage(
+                    role="assistant",
+                    content=response.content or "",
+                    tool_calls=tuple(response.tool_calls),
+                )
+            )
 
             stopped_early = False
             for tc in response.tool_calls:

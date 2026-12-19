@@ -48,6 +48,48 @@ class GrokLLMProvider(LLMProvider):
     def mode(self) -> str:
         return "live_api"
 
+    @staticmethod
+    def serialize_messages(messages: list[LLMMessage]) -> list[dict[str, Any]]:
+        """Serialize conversation history to OpenAI-compatible chat-completions messages.
+
+        Multi-turn tool calling requires that every ``role="tool"`` message is preceded by the
+        assistant message that issued the call, carrying its ``tool_calls`` array, and that the
+        tool message references that call via ``tool_call_id``. Assistant messages that requested
+        tools are serialized with ``tool_calls`` = [{"id", "type": "function",
+        "function": {"name", "arguments": <JSON string>}}]; their ``content`` is ``null`` when empty.
+        """
+        wire: list[dict[str, Any]] = []
+        for m in messages:
+            if m.role == "assistant" and m.tool_calls:
+                wire.append(
+                    {
+                        "role": "assistant",
+                        "content": m.content if m.content else None,
+                        "tool_calls": [
+                            {
+                                "id": tc.call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": json.dumps(tc.arguments, sort_keys=True),
+                                },
+                            }
+                            for tc in m.tool_calls
+                        ],
+                    }
+                )
+                continue
+            entry: dict[str, Any] = {"role": m.role, "content": m.content}
+            if m.role == "tool":
+                if m.tool_call_id:
+                    entry["tool_call_id"] = m.tool_call_id
+            elif m.tool_call_id:
+                entry["tool_call_id"] = m.tool_call_id
+            if m.name:
+                entry["name"] = m.name
+            wire.append(entry)
+        return wire
+
     def complete(
         self,
         messages: list[LLMMessage],
@@ -60,14 +102,7 @@ class GrokLLMProvider(LLMProvider):
                 "or select DeterministicDemoProvider for offline reproducible runs."
             )
 
-        wire_messages: list[dict[str, Any]] = []
-        for m in messages:
-            entry: dict[str, Any] = {"role": m.role, "content": m.content}
-            if m.tool_call_id:
-                entry["tool_call_id"] = m.tool_call_id
-            if m.name:
-                entry["name"] = m.name
-            wire_messages.append(entry)
+        wire_messages = self.serialize_messages(messages)
 
         payload: dict[str, Any] = {
             "model": self._model,

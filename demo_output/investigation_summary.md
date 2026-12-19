@@ -1,10 +1,10 @@
 # VATA Sentinel Investigation Report: INC-MCP-2026-001
 
-- **Report ID**: `rpt-4059f4f685f6`
-- **Generated At**: 2026-12-19T14:13:59.598887Z
+- **Report ID**: `rpt-5fee6dae5500`
+- **Generated At**: 2026-12-19T14:21:37.020336Z
 - **LLM Provider**: deterministic-offline (`rule-based-planner-v1`, mode=`deterministic_offline`)
 - **Execution**: EXPLICIT_STOP (steps=7/16, tools=7/20, tokens=3024/16000)
-- **Report SHA-256**: `4a235dd9cf205b73d90417ccf7a7e77370d574b1af38e18f6be6fdb19e8aa96a`
+- **Report SHA-256**: `bafa7bb93ea6acd84ab5d63a9b55fdf5e14fc3ca7073453a5c0924f7efa118a9`
 - **Signature**: Ed25519 (`key_id=vata-demo-operator-1`)
 
 ## Qualified Findings

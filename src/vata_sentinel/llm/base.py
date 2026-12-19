@@ -13,6 +13,9 @@ class LLMMessage:
     content: str
     tool_call_id: str | None = None
     name: str | None = None
+    # For role="assistant" messages that requested tool calls: the original tool_calls,
+    # preserved so providers can replay them before the matching role="tool" responses.
+    tool_calls: tuple["LLMToolCall", ...] = ()
 
 
 @dataclass(frozen=True)
