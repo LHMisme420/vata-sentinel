@@ -77,6 +77,14 @@ Exit code `0` means schema, canonical `report_sha256`, and Ed25519 `operator_sig
 pytest -v
 ```
 
+## External Validation Package
+
+- [docs/VALIDATION.md](docs/VALIDATION.md) — architecture, threat model, security boundaries, qualification rules, test/CI results, and limitations.
+- [validation/](validation/) — archived live Grok signed report, public verification key, checksums, and redacted live-run transcript.
+- `bash scripts/reproduce_validation.sh` — one-command offline reproduction: verifies the archived live report, reruns the deterministic investigation, verifies it, and shows a one-byte tamper being rejected.
+
+This package enables independent reproduction; it has so far only been reproduced in the development environment and on GitHub Actions CI.
+
 ## Security Notice
 
 The keypair under `examples/synthetic_incident/keys/` is a **demo-only deterministic test keypair** created for offline reproducible verification. In production, private signing keys must reside in an HSM/KMS or hardware-backed vault and must never be committed to source control.
