@@ -664,6 +664,25 @@ class MCPSIUAdapter:
             )
             return finish(VerificationStatus.UNVERIFIED, "SUSPECT", "INTACT", "UNKNOWN_KEY")
 
+        if siu_rc == VERIFIER_UNAVAILABLE_EXIT or siu_out is None:
+            # RC3 fail-closed: mcp-siu is a required verifier. If it could not be loaded from the
+            # authorized installed environment (or produced no result), a positive authenticity
+            # result is not upgraded to VERIFIED; negative authoritative results above are kept.
+            limitations.append(
+                "Required mcp-siu verifier was unavailable or returned no usable result "
+                f"({siu_err or 'no output'}); authenticity is not asserted and the integrity claim abstains."
+            )
+            events.append(
+                SecurityEvent(
+                    event_id=f"sec-{ev_id}-siu-unavailable",
+                    category="TOOL_FAILURE",
+                    action="RECORDED",
+                    detail=f"mcp-siu did not produce a verdict for {resolved.name}.",
+                )
+            )
+            details["authscan_authenticity_before_abstention"] = authenticity
+            return finish(VerificationStatus.UNVERIFIED, "INDETERMINATE", "INTACT", "VERIFICATION_UNAVAILABLE")
+
         if authenticity == "SIGNED BY":
             details["signature_verified"] = True
             if siu_verdict == "SUSPECT" or siu_soft:

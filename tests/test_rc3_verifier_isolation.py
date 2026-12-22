@@ -401,3 +401,24 @@ def test_report_classifications_are_preserved(tmp_path: Path, reports: dict[str,
     assert _classify(a, reports["forged_signed"], reports["keys"]) == ("FAILED", "SIGNATURE_INVALID", "INTACT", "VERIFICATION_FAILED")
     assert _classify(a, reports["altered_signed"], reports["keys"]) == ("TAMPERED", "COMPROMISED", "ALTERED", "VERIFICATION_FAILED")
     assert _classify(a, reports["altered_signed"], None)[0] == "TAMPERED"
+
+
+@needs_platform
+def test_missing_mcp_siu_alone_fails_closed_for_signed_report(tmp_path: Path, reports: dict[str, Path]) -> None:
+    """mcp-authscan present but mcp-siu absent: a valid signed report must not become VERIFIED."""
+    py = _venv_python(tmp_path / "nosiu-venv")
+    site = Path(subprocess.run([str(py), "-I", "-c", "import sysconfig;print(sysconfig.get_paths()['purelib'])"],
+                               capture_output=True, text=True, check=True).stdout.strip())
+    src_site = Path(importlib.metadata.distribution("mcp-authscan").locate_file("")).resolve()
+    for item in src_site.iterdir():
+        if item.name == "mcp_authscan" or (item.name.startswith("mcp_authscan-") and item.name.endswith(".dist-info")):
+            if item.is_dir():
+                shutil.copytree(item, site / item.name, ignore=shutil.ignore_patterns("__pycache__"))
+    adapter = _adapter(tmp_path, python_executable=str(py))
+    compat = adapter.check_compatibility(refresh=True)
+    assert compat["siu_available"] is False
+    assert compat["verifier_provenance"]["mcp_authscan_verify"]["authorized"] is True
+    result = _classify(adapter, reports["signed"], reports["keys"])
+    assert result[0] != "VERIFIED" and result[3] != "CRYPTOGRAPHICALLY_VERIFIED", result
+    assert result[3] == "VERIFICATION_UNAVAILABLE", result
+    assert _classify(adapter, reports["altered_signed"], reports["keys"])[0] == "TAMPERED"
