@@ -45,6 +45,34 @@ def _b64d(text: str) -> bytes:
     return base64.urlsafe_b64decode(cleaned + "=" * (-len(cleaned) % 4))
 
 
+# mcp_authscan.verification authenticity verdicts that mean a signature was present but failed.
+AUTHSCAN_SIGNATURE_FAILURES = ("SIGNATURE INVALID", "DIVERGENCE", "KEY NOT VALID", "UNREADABLE", "UNSUPPORTED FORM")
+
+
+def _is_authscan_trust_anchor(path: Path) -> bool:
+    """True if a key file uses an mcp-authscan trust-anchor shape.
+
+    Accepted shapes: published keys.json (a JSON list of {key_id, alg, public_key}),
+    {"keys": [...]} and key-history-v1 ({"schema": "key-history-v1", "keys": [...]}).
+    """
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if isinstance(raw, list):
+        return True
+    return isinstance(raw, dict) and isinstance(raw.get("keys"), list)
+
+
+def _is_native_authscan_report(report: dict[str, Any]) -> bool:
+    """True if the artifact declares itself a real mcp-authscan hashed report.
+
+    Real schema-3 reports declare hash_scheme (verdict-v3/verdict-v4/...). VATA Sentinel's
+    synthetic demo reports carry neither and use the Sentinel operator_signature convention.
+    """
+    return "hash_scheme" in report or "evidence_hash_scheme" in report
+
+
 class MCPSIUAdapter:
     """Adapter wrapping real mcp-siu utilities with fail-closed verification."""
 
@@ -327,6 +355,7 @@ class MCPSIUAdapter:
             )
 
         trusted_keys: dict[str, str] | None = None
+        keys_are_authscan_anchor = bool(resolved_keys is not None and _is_authscan_trust_anchor(resolved_keys))
         if resolved_keys is not None:
             try:
                 trusted_keys = load_public_keys(resolved_keys)
@@ -374,7 +403,30 @@ class MCPSIUAdapter:
                     f"mcp-siu CLI returned INDETERMINATE ({reason}); supplemented with fail-closed Ed25519/structural verification."
                 )
 
-        # 2. Fail-closed deterministic structural & cryptographic checks
+        # 2a. Real mcp-authscan reports: integrity and signature verification are decided ONLY by the
+        # authoritative mcp_authscan.verify engine (directly and through mcp-siu). Sentinel never
+        # recomputes an AuthScan report_hash itself.
+        siu_av = (siu_out or {}).get("authscan_verify") if isinstance(siu_out, dict) else None
+        if _is_native_authscan_report(report_obj) or (
+            isinstance(siu_av, dict) and siu_av.get("integrity") in ("INTACT", "ALTERED")
+        ):
+            return self._authoritative_authscan_verification(
+                resolved=resolved,
+                report_obj=report_obj,
+                digest=digest,
+                ev_id=ev_id,
+                now=now,
+                events=events,
+                compat=compat,
+                siu_rc=rc,
+                siu_out=siu_out if isinstance(siu_out, dict) else None,
+                siu_err=err,
+                keys_path=resolved_keys,
+                keys_are_authscan_anchor=keys_are_authscan_anchor,
+                limitations=limitations,
+            )
+
+        # 2b. Non-AuthScan (VATA synthetic / Sentinel operator_signature) reports: local checks.
         local_flags, sig_verified = self._deterministic_authscan_integrity_checks(report_obj, trusted_keys)
         hard_flags = [f for f in local_flags if f["kind"] == "HARD"]
         soft_flags = [f for f in local_flags if f["kind"] == "SOFT"]
@@ -443,6 +495,197 @@ class MCPSIUAdapter:
             ),
             events,
         )
+
+    def _run_authscan_verify(self, report_path: Path, keys_path: Path | None) -> tuple[int | None, dict[str, Any] | None, str]:
+        """Invoke the authoritative offline verifier: python -m mcp_authscan.verify --json."""
+        args = ["--json"]
+        if keys_path is not None:
+            args.extend(["--keys", str(keys_path)])
+        args.append(str(report_path))
+        return self._run_siu_module("mcp_authscan.verify", args)
+
+    def _authoritative_authscan_verification(
+        self,
+        *,
+        resolved: Path,
+        report_obj: dict[str, Any],
+        digest: str,
+        ev_id: str,
+        now: str,
+        events: list[SecurityEvent],
+        compat: dict[str, Any],
+        siu_rc: int | None,
+        siu_out: dict[str, Any] | None,
+        siu_err: str,
+        keys_path: Path | None,
+        keys_are_authscan_anchor: bool,
+        limitations: list[str],
+    ) -> tuple[EvidenceRecord, list[SecurityEvent]]:
+        """Map authoritative mcp_authscan.verify + mcp-siu results onto Sentinel evidence."""
+        anchor_keys = keys_path if (keys_path is not None and keys_are_authscan_anchor) else None
+        if keys_path is not None and not keys_are_authscan_anchor:
+            limitations.append(
+                f"Key file {keys_path.name} is not an mcp-authscan trust anchor (published keys.json list or "
+                "key-history-v1); signatures were checked against the packaged mcp-authscan key history instead."
+            )
+        av_rc, av_out, av_err = self._run_authscan_verify(resolved, anchor_keys)
+
+        siu_verdict = (siu_out or {}).get("verdict") if isinstance(siu_out, dict) else None
+        siu_flags = (siu_out or {}).get("flags") if isinstance(siu_out, dict) else []
+        siu_flags = [f for f in (siu_flags or []) if isinstance(f, dict)]
+
+        details: dict[str, Any] = {
+            "verification_authority": "mcp_authscan.verify",
+            "siu_cli_exit_code": siu_rc,
+            "siu_cli_verdict": siu_verdict,
+            "siu_cli_output": siu_out,
+            "authscan_verify_exit_code": av_rc,
+            "local_flags": [],
+            "signature_verified": False,
+            "trust_anchor": "external" if anchor_keys is not None else "packaged",
+            "compatibility": {**compat, "native_delegation_used": True, "fallback_verification_used": False},
+        }
+
+        def finish(status: VerificationStatus, effective: str, integrity: str, trust: str) -> tuple[EvidenceRecord, list[SecurityEvent]]:
+            details.update(
+                effective_verdict=effective,
+                integrity_status=integrity,
+                trust_level=trust,
+            )
+            summary = (
+                f"SIU report verification for {resolved.name}: verdict={effective}, integrity={integrity}, "
+                f"trust_level={trust}, authscan_authenticity={details.get('authscan_authenticity')}."
+            )
+            return (
+                EvidenceRecord(
+                    evidence_id=ev_id,
+                    source_tool="mcp-siu",
+                    kind="siu_report_verification",
+                    artifact_uri=str(resolved),
+                    sha256=digest,
+                    collected_at=now,
+                    verification_status=status,
+                    summary=summary,
+                    details=details,
+                    limitations=limitations,
+                ),
+                events,
+            )
+
+        if av_rc is None or not isinstance(av_out, dict) or "integrity" not in av_out:
+            limitations.append(
+                "Authoritative mcp_authscan.verify engine was unavailable or returned no usable result "
+                f"({av_err or 'no output'}); integrity is not established and no tampering is inferred."
+            )
+            events.append(
+                SecurityEvent(
+                    event_id=f"sec-{ev_id}-authscan-verify",
+                    category="TOOL_FAILURE",
+                    action="RECORDED",
+                    detail=f"mcp_authscan.verify did not produce a verdict for {resolved.name}.",
+                )
+            )
+            details["authscan_authenticity"] = None
+            return finish(VerificationStatus.UNVERIFIED, "INDETERMINATE", "NOT_CHECKED", "VERIFICATION_UNAVAILABLE")
+
+        fmt = (av_out.get("format") or {}).get("verdict")
+        failed_stage = av_out.get("failed_stage")
+        integrity = (av_out.get("integrity") or {}).get("verdict")
+        authenticity = (av_out.get("authenticity") or {}).get("verdict")
+        details.update(
+            authscan_format=fmt,
+            authscan_failed_stage=failed_stage,
+            authscan_integrity=integrity,
+            authscan_authenticity=authenticity,
+            authscan_key_id=(av_out.get("authenticity") or {}).get("key_id"),
+            authscan_sig_version=(av_out.get("authenticity") or {}).get("sig_version"),
+            authscan_trust_anchor=av_out.get("trust_anchor"),
+        )
+
+        siu_hard = [f for f in siu_flags if f.get("kind") == "HARD"]
+        siu_soft = [f for f in siu_flags if f.get("kind") == "SOFT"]
+        details["siu_flags"] = siu_flags
+
+        if integrity not in ("INTACT", "ALTERED"):
+            if siu_verdict == "COMPROMISED" and siu_hard:
+                events.append(
+                    SecurityEvent(
+                        event_id=f"sec-{ev_id}-tamper",
+                        category="TAMPERING_DETECTED",
+                        action="RECORDED",
+                        detail=f"mcp-siu hard forgery indicator(s) in {resolved.name}: {[f.get('id') for f in siu_hard]}",
+                    )
+                )
+                return finish(VerificationStatus.TAMPERED, "COMPROMISED", "NOT_CHECKED", "VERIFICATION_FAILED")
+            limitations.append(
+                f"mcp_authscan.verify could not evaluate this report format (format={fmt}, failed_stage={failed_stage}); "
+                "integrity is not established and no tampering is inferred."
+            )
+            return finish(VerificationStatus.UNVERIFIED, "INDETERMINATE", "NOT_CHECKED", "VERIFICATION_UNAVAILABLE")
+
+        if integrity == "ALTERED":
+            events.append(
+                SecurityEvent(
+                    event_id=f"sec-{ev_id}-tamper",
+                    category="TAMPERING_DETECTED",
+                    action="RECORDED",
+                    detail=f"mcp_authscan.verify reports integrity ALTERED for {resolved.name}.",
+                )
+            )
+            return finish(VerificationStatus.TAMPERED, "COMPROMISED", "ALTERED", "VERIFICATION_FAILED")
+
+        # integrity == INTACT
+        if authenticity in AUTHSCAN_SIGNATURE_FAILURES:
+            events.append(
+                SecurityEvent(
+                    event_id=f"sec-{ev_id}-sig",
+                    category="SIGNATURE_VERIFICATION_FAILED",
+                    action="RECORDED",
+                    detail=f"mcp_authscan.verify rejected the signature on {resolved.name}: {authenticity}.",
+                )
+            )
+            limitations.append(f"Signature verification failed ({authenticity}); report integrity hash is intact.")
+            return finish(VerificationStatus.FAILED, "SIGNATURE_INVALID", "INTACT", "VERIFICATION_FAILED")
+
+        other_hard = [f for f in siu_hard if f.get("id") != "H01_AUTHSCAN_VERIFY_FAILED"]
+        if siu_verdict == "COMPROMISED" and other_hard:
+            events.append(
+                SecurityEvent(
+                    event_id=f"sec-{ev_id}-tamper",
+                    category="TAMPERING_DETECTED",
+                    action="RECORDED",
+                    detail=f"mcp-siu hard forgery indicator(s) in {resolved.name}: {[f.get('id') for f in other_hard]}",
+                )
+            )
+            return finish(VerificationStatus.TAMPERED, "COMPROMISED", "INTACT", "VERIFICATION_FAILED")
+
+        if authenticity == "UNKNOWN KEY":
+            limitations.append(
+                "Report is signed by a key that is not in the trust anchor (UNKNOWN KEY); integrity is intact, "
+                "but the signer is not trusted. Supply the signer's published keys.json via authscan_keys_path."
+            )
+            return finish(VerificationStatus.UNVERIFIED, "SUSPECT", "INTACT", "UNKNOWN_KEY")
+
+        if authenticity == "SIGNED BY":
+            details["signature_verified"] = True
+            if siu_verdict == "SUSPECT" or siu_soft:
+                limitations.append(f"Soft mcp-siu flags observed: {[f.get('id') for f in siu_soft]}")
+                return finish(VerificationStatus.UNVERIFIED, "SUSPECT", "INTACT", "CRYPTOGRAPHICALLY_VERIFIED")
+            return finish(VerificationStatus.VERIFIED, "CLEAN", "INTACT", "CRYPTOGRAPHICALLY_VERIFIED")
+
+        if authenticity == "NOT SIGNED":
+            limitations.append(
+                "Report integrity is INTACT but the report is unsigned; authorship is not cryptographically established."
+            )
+            if siu_verdict == "SUSPECT":
+                limitations.append(f"Soft mcp-siu flags observed: {[f.get('id') for f in siu_soft]}")
+                return finish(VerificationStatus.UNVERIFIED, "SUSPECT", "INTACT", "UNSIGNED")
+            return finish(VerificationStatus.UNVERIFIED, "CLEAN", "INTACT", "UNSIGNED")
+
+        limitations.append(
+            f"mcp_authscan.verify authenticity result {authenticity!r} does not establish a signer; integrity is intact."
+        )
+        return finish(VerificationStatus.UNVERIFIED, "INDETERMINATE", "INTACT", "VERIFICATION_UNAVAILABLE")
 
     def analyze_traffic(
         self,

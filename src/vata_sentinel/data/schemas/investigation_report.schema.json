@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vata.local/schemas/investigation_report.schema.json",
+  "title": "VATA Sentinel Signed Investigation Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "report_id",
+    "incident_id",
+    "generated_at",
+    "agent_version",
+    "llm_provider",
+    "authorization_scope",
+    "execution_summary",
+    "evidence_items",
+    "qualified_findings",
+    "security_events",
+    "limitations",
+    "report_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "vata-sentinel-report-v1"
+    },
+    "report_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "incident_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "agent_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "llm_provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider_name",
+        "model",
+        "mode"
+      ],
+      "properties": {
+        "provider_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "live_api",
+            "deterministic_offline"
+          ]
+        }
+      }
+    },
+    "authorization_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed_targets",
+        "allowed_hosts",
+        "allowed_artifact_roots",
+        "read_only"
+      ],
+      "properties": {
+        "allowed_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowed_artifact_roots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "read_only": {
+          "type": "boolean",
+          "const": true
+        },
+        "authorized_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auth_basis": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "execution_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "termination_reason",
+        "steps_taken",
+        "max_steps",
+        "tool_calls_made",
+        "max_tool_calls",
+        "tokens_used",
+        "max_tokens",
+        "elapsed_seconds",
+        "max_wall_seconds"
+      ],
+      "properties": {
+        "termination_reason": {
+          "type": "string",
+          "enum": [
+            "CONVERGED",
+            "EXPLICIT_STOP",
+            "STEP_BUDGET_EXHAUSTED",
+            "TOOL_BUDGET_EXHAUSTED",
+            "TOKEN_BUDGET_EXHAUSTED",
+            "WALL_CLOCK_TIMEOUT",
+            "ERROR"
+          ]
+        },
+        "steps_taken": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_steps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tool_calls_made": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_tool_calls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tokens_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "elapsed_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_wall_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "evidence_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "source_tool",
+          "kind",
+          "artifact_uri",
+          "sha256",
+          "collected_at",
+          "verification_status",
+          "summary",
+          "details",
+          "limitations"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_tool": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "artifact_uri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "UNVERIFIED",
+              "TAMPERED",
+              "FAILED"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object"
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "qualified_findings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim_id",
+          "claim",
+          "verdict",
+          "evidence_ids",
+          "provenance",
+          "reasoning",
+          "limitations"
+        ],
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "SUPPORTED",
+              "CONTRADICTED",
+              "NOT_ESTABLISHED"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "provenance": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "evidence_id",
+                "source_tool",
+                "artifact_uri",
+                "sha256",
+                "verification_status"
+              ],
+              "properties": {
+                "evidence_id": {
+                  "type": "string"
+                },
+                "source_tool": {
+                  "type": "string"
+                },
+                "artifact_uri": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "verification_status": {
+                  "type": "string",
+                  "enum": [
+                    "VERIFIED",
+                    "UNVERIFIED",
+                    "TAMPERED",
+                    "FAILED"
+                  ]
+                }
+              }
+            }
+          },
+          "reasoning": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "security_events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "category",
+          "action",
+          "detail",
+          "timestamp"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "PROMPT_INJECTION_DETECTED",
+              "UNAUTHORIZED_TARGET_BLOCKED",
+              "UNAUTHORIZED_TOOL_BLOCKED",
+              "READ_ONLY_VIOLATION_BLOCKED",
+              "SIGNATURE_VERIFICATION_FAILED",
+              "TAMPERING_DETECTED",
+              "TOOL_FAILURE"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "BLOCKED",
+              "CONTAINED",
+              "RECORDED"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "report_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "operator_signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alg",
+        "key_id",
+        "public_key",
+        "sig",
+        "signed_sha256"
+      ],
+      "properties": {
+        "alg": {
+          "type": "string",
+          "const": "ed25519"
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "public_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sig": {
+          "type": "string",
+          "minLength": 1
+        },
+        "signed_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

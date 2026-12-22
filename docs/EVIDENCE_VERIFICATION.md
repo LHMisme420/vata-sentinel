@@ -42,3 +42,15 @@ git -C /workspace/mcp-siu diff 1d1432df..HEAD -- mcp_siu/config_url.py mcp_siu/e
 cd /workspace/vata-platform-release-prep
 sha256sum -c SHA256SUMS.txt
 ```
+
+
+## RC2: Verifying mcp-authscan Reports Referenced by an Investigation
+VATA Sentinel delegates integrity and signature checks of real mcp-authscan reports to the authoritative engine. To reproduce its decision independently:
+
+`@@`bash
+python -m mcp_authscan.verify --json REPORT.json                 # packaged pinned key history
+python -m mcp_authscan.verify --json --keys keys.json REPORT.json # signer's published keys.json
+python -m mcp_siu [--keys keys.json] REPORT.json
+`@@`
+
+Compare `integrity.verdict` and `authenticity.verdict` with the `authscan_integrity` and `authscan_authenticity` fields of the Sentinel `siu_report_verification` evidence record.

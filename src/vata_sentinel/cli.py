@@ -29,6 +29,7 @@ from vata_sentinel.reporting import (
     verify_signed_report,
     write_case_bundle,
 )
+from vata_sentinel.resources import ResourceUnavailableError, find_demo_dir
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -211,14 +212,8 @@ def _load_manifest_and_run(
 
 
 def _find_demo_dir() -> Path:
-    candidates = [
-        Path(__file__).resolve().parents[2] / "examples" / "synthetic_incident",
-        Path.cwd() / "examples" / "synthetic_incident",
-    ]
-    for p in candidates:
-        if (p / "incident_manifest.json").is_file():
-            return p
-    return candidates[0]
+    """Locate the bundled synthetic incident dataset from installed package data."""
+    return find_demo_dir()
 
 
 def _strict_verdict_exit_code(report: dict[str, Any]) -> int:
@@ -230,6 +225,26 @@ def _strict_verdict_exit_code(report: dict[str, Any]) -> int:
     return EXIT_OK
 
 
+class _InputError(ValueError):
+    """CLI input problem (missing file, malformed JSON) -> exit 10."""
+
+
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    if not path.is_file():
+        raise _InputError(f"{label} not found: {path}")
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise _InputError(f"{label} unreadable: {path}: {exc}") from exc
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise _InputError(f"Malformed JSON in {label} {path}: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise _InputError(f"{label} root must be a JSON object: {path}")
+    return obj
+
+
 def _run_verify(
     *,
     report_path: Path | None,
@@ -237,13 +252,23 @@ def _run_verify(
     pub_path: Path,
     schema_path: Path | None,
 ) -> int:
+    # 1. Required schema resource (packaged, or explicit --schema) must be present and well-formed.
+    try:
+        validate_report_schema({}, schema_path=schema_path)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Report schema unavailable or malformed: {exc}")
+
+    # 2. Trusted public key input.
+    if not pub_path.is_file():
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {pub_path}")
     try:
         pub_keys = load_public_keys(pub_path)
-    except Exception as exc:
-        print(json.dumps({"valid": False, "trust_level": "VERIFICATION_FAILED", "errors": [str(exc)]}, indent=2))
-        return EXIT_VERIFICATION_FAILED
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {pub_path}: {exc}")
 
     if case_dir is not None:
+        if not case_dir.is_dir():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Case bundle directory not found: {case_dir}")
         res = verify_case_bundle(case_dir, pub_keys, schema_path=schema_path)
         print(json.dumps(res, indent=2, sort_keys=True))
         return EXIT_OK if res["valid"] else EXIT_VERIFICATION_FAILED
@@ -252,12 +277,14 @@ def _run_verify(
         return _emit_cli_error(EXIT_INVALID_INPUT, "Provide either a report JSON path or --case-dir.")
 
     try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        print(json.dumps({"valid": False, "trust_level": "VERIFICATION_FAILED", "errors": [str(exc)]}, indent=2))
-        return EXIT_VERIFICATION_FAILED
+        report = _read_json_object(report_path, "Report file")
+    except _InputError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
 
-    schema_errs = validate_report_schema(report, schema_path=schema_path)
+    try:
+        schema_errs = validate_report_schema(report, schema_path=schema_path)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Report schema unavailable or malformed: {exc}")
     res = verify_signed_report(report, pub_keys, schema_errors=schema_errs)
     print(json.dumps(res.to_dict(), indent=2, sort_keys=True))
     return EXIT_OK if res.valid else EXIT_VERIFICATION_FAILED
@@ -288,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     dm = sub.add_parser("demo", help="Run the bundled synthetic MCP security incident demo.")
     dm.add_argument("--provider", choices=["deterministic", "grok"], default="deterministic")
     dm.add_argument("--out-dir", type=Path, default=Path("demo_output"), help="Directory for generated report artifacts.")
+    dm.add_argument("--case-dir", type=Path, default=None, help="Also write the demo result as a reproducible case bundle (JSON, MD, SHA256SUMS.txt).")
 
     vr = sub.add_parser("verify-report", help="Fail-closed schema, hash, and Ed25519 signature verification.")
     vr.add_argument("report", type=Path, help="Path to signed investigation report JSON.")
@@ -320,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         except ManifestValidationError as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+        except ResourceUnavailableError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
         except SecurityBoundaryError as exc:
             return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Security boundary error: {exc}")
         except Exception as exc:
@@ -333,7 +363,10 @@ def main(argv: list[str] | None = None) -> int:
             manifest = demo_dir / "incident_manifest.json"
             priv_key = demo_dir / "keys" / "operator.key"
             pub_key = demo_dir / "keys" / "operator.pub.json"
-            out_dir: Path = args.out_dir
+            for required in (manifest, priv_key, pub_key):
+                if not required.is_file():
+                    raise ResourceUnavailableError(f"Bundled demo resource missing: {required.name}")
+            out_dir = Path(args.case_dir) if args.case_dir is not None and args.out_dir == Path("demo_output") else Path(args.out_dir)
             out_json = out_dir / "signed_investigation_report.json"
             out_md = out_dir / "investigation_summary.md"
 
@@ -345,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
                 key_id="vata-demo-operator-1",
                 output_json=out_json,
                 output_md=out_md,
-                case_dir=None,
+                case_dir=args.case_dir,
                 max_steps=16,
                 max_tool_calls=20,
                 max_tokens=16000,
@@ -355,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
             ver = verify_signed_report(report, load_public_keys(pub_key), schema_errors=schema_errs)
         except ManifestValidationError as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+        except ResourceUnavailableError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
         except Exception as exc:
             return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Demo failed: {exc}")
 
@@ -363,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(ver.to_dict(), indent=2, sort_keys=True))
         print(f"Saved JSON report: {out_json}")
         print(f"Saved Markdown summary: {out_md}")
+        if args.case_dir is not None:
+            print(f"Saved case bundle: {args.case_dir}")
         return EXIT_OK if ver.valid else EXIT_VERIFICATION_FAILED
 
     if args.cmd == "verify-report":
@@ -384,5 +421,16 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_USAGE
 
 
+def main_guarded(argv: list[str] | None = None) -> int:
+    try:
+        return main(argv)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
+    except KeyboardInterrupt:
+        return _emit_cli_error(EXIT_RUNTIME_ERROR, "Interrupted.")
+    except Exception as exc:  # fail closed with a structured error instead of a traceback
+        return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Unexpected {type(exc).__name__}: {exc}")
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_guarded())

@@ -416,6 +416,23 @@ class EvidenceQualificationEngine:
                 ),
                 limitations=limitations,
             )
+        if (
+            siu.verification_status == VerificationStatus.FAILED
+            and siu.details.get("effective_verdict") == "SIGNATURE_INVALID"
+        ):
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.CONTRADICTED,
+                evidence_ids=[e.evidence_id for e in relevant],
+                provenance=[e.to_provenance() for e in relevant],
+                reasoning=(
+                    f"Claim that report is authentic/untampered is CONTRADICTED by authoritative "
+                    f"mcp_authscan.verify ({siu.evidence_id}): authenticity="
+                    f"{siu.details.get('authscan_authenticity')}, integrity={siu.details.get('integrity_status')}."
+                ),
+                limitations=limitations,
+            )
         if siu.verification_status == VerificationStatus.VERIFIED:
             return QualifiedFinding(
                 claim_id=claim.claim_id,

@@ -2,6 +2,18 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.2.0-rc2] — 2026-12-22 (Private Release Candidate 2 — B1/B2 remediation)
+
+### Fixed
+- **B1 — Packaged resources:** The wheel now bundles `vata_sentinel/data/schemas/investigation_report.schema.json` and `vata_sentinel/data/examples/synthetic_incident/`. All schema and demo lookups resolve through `importlib.resources` from the installed package, so `investigate`, `demo`, `verify-report`, and `verify` work from any working directory outside the source tree.
+- **B1 — Structured resource errors:** A missing or malformed report schema, demo dataset, report file, public-key file, or case directory now returns a structured JSON error on stderr with documented exit code `10` instead of an uncaught traceback and exit `1`. The console entry point is wrapped so unexpected errors return exit `30` as structured JSON. Malformed report JSON and non-object report roots passed to `verify-report`/`verify` now exit `10` (invalid input).
+- **B2 — Authoritative AuthScan verification:** Removed Sentinel's incompatible independent `report_hash` reconstruction for real mcp-authscan reports. Integrity and signature verification are delegated to `mcp_authscan.verify` (>=1.1.61) and `mcp-siu`. Genuine intact unsigned 1.1.61 reports are `INTACT`/`UNSIGNED`, and genuine signed reports with their published keys are `INTACT`/`CRYPTOGRAPHICALLY_VERIFIED`. Neither is escalated to `TAMPERED`/`COMPROMISED`. Altered reports remain `TAMPERED`, invalid signatures are `SIGNATURE_INVALID` (`FAILED`), and unknown keys are `UNKNOWN_KEY` (`UNVERIFIED`).
+- **B2 — AuthScan public-key formats:** `load_public_keys()` and the SIU adapter accept the published mcp-authscan `keys.json` list form, `{"keys": [...]}`, and `key-history-v1`.
+
+### Added
+- `demo --case-dir` writes the demo result as a reproducible case bundle.
+- Regression tests `tests/test_rc2_b1_b2_regressions.py` with real unsigned mcp-authscan 1.1.61 and signed 1.1.56 fixtures (`tests/fixtures/authscan/`), plus neutral-working-directory CLI tests.
+
 ## [0.2.0] — 2026-12-22 (Pre-Release Candidate — Private Branch)
 
 ### Added

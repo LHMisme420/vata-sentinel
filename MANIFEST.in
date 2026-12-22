@@ -1,0 +1,5 @@
+include schemas/investigation_report.schema.json
+recursive-include examples/synthetic_incident *
+recursive-include src/vata_sentinel/data *
+recursive-include docs *.md
+include CHANGELOG.md SECURITY.md

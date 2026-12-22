@@ -21,11 +21,14 @@ dev = [
 ]
 
 [project.scripts]
-vata-sentinel = "vata_sentinel.cli:main"
+vata-sentinel = "vata_sentinel.cli:main_guarded"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["vata_sentinel*"]
+
+[tool.setuptools.package-data]
+vata_sentinel = ["data/schemas/*.json", "data/examples/synthetic_incident/*", "data/examples/synthetic_incident/keys/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

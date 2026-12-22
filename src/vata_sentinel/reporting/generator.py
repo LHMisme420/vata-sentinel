@@ -10,6 +10,7 @@ from typing import Any
 import jsonschema
 
 from vata_sentinel import __version__
+from vata_sentinel.resources import ResourceUnavailableError, load_report_schema_text
 from vata_sentinel.models import (
     EvidenceRecord,
     ExecutionSummary,
@@ -27,13 +28,14 @@ from vata_sentinel.security import TargetAuthorizationPolicy, sanitize_sensitive
 
 
 def _find_default_schema() -> Path:
+    """Backward-compatible path lookup (packaged schema first, source tree second)."""
     candidates = [
+        Path(__file__).resolve().parents[1] / "data" / "schemas" / "investigation_report.schema.json",
         Path(__file__).resolve().parents[3] / "schemas" / "investigation_report.schema.json",
-        Path.cwd() / "schemas" / "investigation_report.schema.json",
     ]
-    for p in candidates:
-        if p.is_file():
-            return p
+    for c in candidates:
+        if c.is_file():
+            return c
     return candidates[0]
 
 
@@ -48,8 +50,17 @@ def validate_report_schema(
 
     Returns a list of error strings (empty list means valid).
     """
-    path = Path(schema_path) if schema_path else DEFAULT_SCHEMA_PATH
-    schema = json.loads(path.read_text(encoding="utf-8"))
+    schema_text, schema_source = load_report_schema_text(schema_path)
+    try:
+        schema = json.loads(schema_text)
+    except json.JSONDecodeError as exc:
+        raise ResourceUnavailableError(f"Malformed JSON in report schema {schema_source}: {exc}") from exc
+    if not isinstance(schema, dict):
+        raise ResourceUnavailableError(f"Report schema {schema_source} must be a JSON object.")
+    try:
+        jsonschema.Draft202012Validator.check_schema(schema)
+    except jsonschema.SchemaError as exc:
+        raise ResourceUnavailableError(f"Invalid JSON Schema in {schema_source}: {exc.message}") from exc
     validator = jsonschema.Draft202012Validator(
         schema,
         format_checker=jsonschema.FormatChecker(),

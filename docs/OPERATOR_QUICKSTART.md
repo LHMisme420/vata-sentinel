@@ -20,6 +20,8 @@ If running from local repository checkouts without installing `mcp-siu` into the
 ### A. Run the Bundled Synthetic Demo
 ```bash
 vata-sentinel demo --out-dir ./demo_run
+# or write the demo result as a reproducible case bundle:
+vata-sentinel demo --case-dir ./demo_case
 ```
 
 ### B. Run an End-to-End Investigation with Reproducible Case Bundle
@@ -71,7 +73,7 @@ Include a `d1_telemetry` block under `artifacts` in `incident_manifest.json`:
 | `2` | CLI usage / argument parsing error (`argparse`). |
 | `4` | Strict verdict gate (`--strict-exit-codes`): one or more claims returned `NOT_ESTABLISHED` (safe abstention). |
 | `5` | Strict verdict gate (`--strict-exit-codes`): one or more claims returned `CONTRADICTED`. |
-| `10` | Invalid input — missing file, malformed JSON/manifest, invalid budget, or invalid configuration. |
+| `10` | Invalid input: missing file, malformed JSON/manifest, non-object report JSON, missing or malformed report schema or other required packaged resource, missing or malformed public-key file, missing case-bundle directory, invalid budget, or invalid configuration. |
 | `20` | Fail-closed verification failure — schema error, SHA-256 mismatch, `SHA256SUMS.txt` tamper/traversal, or invalid/missing Ed25519 signature. |
 | `30` | Security boundary violation or unexpected runtime error. |
 
@@ -79,3 +81,6 @@ Include a `d1_telemetry` block under `artifacts` in `incident_manifest.json`:
 - Never paste `XAI_API_KEY` or signing private keys into chat, source control, or incident manifests.
 - Pass `XAI_API_KEY` via environment variable only when using `--provider grok`.
 - Store Ed25519 private signing keys outside the repository with `chmod 600`.
+
+## 6. MCP AuthScan Report Trust Anchors
+When an incident manifest references real mcp-authscan reports, set `artifacts.authscan_keys_path` to the signer's published mcp-authscan `keys.json` (a JSON list of `{key_id, alg, public_key}`), a `{"keys": [...]}` document, or a `key-history-v1` file. Report integrity and signature verification are delegated to `mcp_authscan.verify` (>=1.1.61) and `mcp-siu`. Each `siu_report_verification` evidence record reports `integrity_status` (`INTACT` / `ALTERED` / `NOT_CHECKED`) and `trust_level` (`CRYPTOGRAPHICALLY_VERIFIED` / `UNSIGNED` / `UNKNOWN_KEY` / `VERIFICATION_FAILED` / `VERIFICATION_UNAVAILABLE`). An intact unsigned report is never treated as tampered. Because it is unsigned, its authorship is not established, so claims that require cryptographic verification safely abstain (`NOT_ESTABLISHED`).

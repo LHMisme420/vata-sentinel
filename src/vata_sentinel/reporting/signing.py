@@ -100,6 +100,9 @@ def load_public_keys(pub_path: str | Path) -> dict[str, str]:
         if raw.get("alg", ALG) != ALG:
             raise ValueError(f"Unsupported public key algorithm: {raw.get('alg')!r}")
         return {str(raw["key_id"]): str(raw["public_key"])}
+    # mcp-authscan published keys.json form: a top-level JSON list of {key_id, alg, public_key}.
+    if isinstance(raw, list):
+        raw = {"keys": raw}
     if isinstance(raw, dict) and "keys" in raw and isinstance(raw["keys"], list):
         out: dict[str, str] = {}
         for item in raw["keys"]:
