@@ -18,7 +18,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from vata_sentinel.models import EvidenceRecord, SecurityEvent, VerificationStatus, utc_now_iso
 from vata_sentinel.reporting.signing import canonical_json_bytes, load_public_keys, sha256_hex
-from vata_sentinel.security import TargetAuthorizationPolicy, detect_prompt_injections
+from vata_sentinel.security import (
+    TargetAuthorizationPolicy,
+    detect_prompt_injections,
+    sanitize_evidence_payload,
+    sanitize_sensitive_text,
+)
 
 EXCERPT_CAP = 2048  # mcp_authscan._common: body[:2048]
 MIN_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 61)
@@ -665,4 +670,267 @@ class MCPSIUAdapter:
                 limitations=["Canary verification proves token issuance and signature, not operator attribution."],
             ),
             events,
+        )
+
+    def analyze_d1_provenance(
+        self,
+        requests_path: str | Path,
+        canary_hits_path: str | Path,
+        *,
+        issuing_path_manifest_path: str | Path | None = None,
+        surface_issuing_paths_json: str | dict[str, list[str]] | None = None,
+        verify_pubkey_pem_path: str | Path | None = None,
+        verify_pubkey_id: str | None = None,
+        require_crypto_verification: bool = False,
+        min_coverage_threshold: float = 0.95,
+        max_latency_s: float | None = None,
+        redact_plaintext_paths: bool = True,
+    ) -> tuple[EvidenceRecord, list[SecurityEvent]]:
+        """Run read-only mcp_siu.d1_provenance enrichment + frozen config_url detector.
+
+        Preserves safe abstention, explicit token_assurance trust boundary, plaintext-path
+        safety, and pipeline_verdict_gate without ever fabricating provenance or upgrading
+        AUTOMATED_CONFIG_URL_RETRIEVAL to instruction-following.
+        """
+        req_resolved = self.policy.authorize_artifact_path(requests_path)
+        hits_resolved = self.policy.authorize_artifact_path(canary_hits_path)
+        manifest_resolved = (
+            self.policy.authorize_artifact_path(issuing_path_manifest_path)
+            if issuing_path_manifest_path
+            else None
+        )
+        pubkey_resolved = (
+            self.policy.authorize_artifact_path(verify_pubkey_pem_path)
+            if verify_pubkey_pem_path
+            else None
+        )
+
+        security_events: list[SecurityEvent] = []
+        limitations: list[str] = []
+
+        if not req_resolved.is_file() or not hits_resolved.is_file():
+            missing = [str(p) for p in (req_resolved, hits_resolved) if not p.is_file()]
+            return (
+                EvidenceRecord(
+                    evidence_id=self._next_id("ev-siu-d1"),
+                    source_tool="mcp-siu-d1-enrich",
+                    kind="siu_d1_provenance_analysis",
+                    artifact_uri=str(hits_resolved),
+                    sha256=sha256_hex(f"missing:{','.join(missing)}".encode("utf-8")),
+                    collected_at=utc_now_iso(),
+                    verification_status=VerificationStatus.FAILED,
+                    summary=f"D1 telemetry input file(s) not found: {missing}",
+                    details={"error": "missing_input_files", "missing": missing},
+                    limitations=["D1 telemetry file(s) missing; safe abstention preserved."],
+                ),
+                security_events,
+            )
+
+        req_bytes = req_resolved.read_bytes()
+        hits_bytes = hits_resolved.read_bytes()
+        hasher = hashlib.sha256()
+        hasher.update(req_bytes)
+        hasher.update(b"\n--canary-hits--\n")
+        hasher.update(hits_bytes)
+        if manifest_resolved and manifest_resolved.is_file():
+            hasher.update(b"\n--manifest--\n")
+            hasher.update(manifest_resolved.read_bytes())
+        combined_sha = hasher.hexdigest()
+
+        for label, raw_b in (("requests", req_bytes), ("canary_hits", hits_bytes)):
+            inj = detect_prompt_injections(raw_b.decode("utf-8", errors="replace"))
+            if inj:
+                security_events.append(
+                    SecurityEvent(
+                        event_id=f"sec-pi-{len(security_events)+1}",
+                        category="PROMPT_INJECTION_DETECTED",
+                        action="CONTAINED",
+                        detail=f"Prompt-injection patterns detected in D1 {label} telemetry: {inj}",
+                    )
+                )
+
+        def _as_bool(val: Any, default: bool) -> bool:
+            if isinstance(val, bool):
+                return val
+            if isinstance(val, str):
+                low = val.strip().lower()
+                if low in ("1", "true", "yes"):
+                    return True
+                if low in ("0", "false", "no"):
+                    return False
+            return default
+
+        req_crypto = _as_bool(require_crypto_verification, False)
+        redact_paths = _as_bool(redact_plaintext_paths, True)
+        try:
+            cov_thresh = float(min_coverage_threshold)
+        except (TypeError, ValueError):
+            cov_thresh = 0.95
+
+        cli_args: list[str] = [
+            "--requests",
+            str(req_resolved),
+            "--canary-hits",
+            str(hits_resolved),
+            "--min-coverage-threshold",
+            str(cov_thresh),
+            "--run-detector",
+        ]
+        if manifest_resolved is not None:
+            cli_args.extend(["--issuing-path-manifest", str(manifest_resolved)])
+        elif surface_issuing_paths_json:
+            try:
+                mapping = (
+                    json.loads(surface_issuing_paths_json)
+                    if isinstance(surface_issuing_paths_json, str)
+                    else surface_issuing_paths_json
+                )
+                if isinstance(mapping, dict):
+                    for surf, paths in mapping.items():
+                        for p in (paths if isinstance(paths, list) else [paths]):
+                            cli_args.extend(["--surface-path", f"{surf}={p}"])
+            except Exception as exc:
+                return (
+                    EvidenceRecord(
+                        evidence_id=self._next_id("ev-siu-d1"),
+                        source_tool="mcp-siu-d1-enrich",
+                        kind="siu_d1_provenance_analysis",
+                        artifact_uri=str(hits_resolved),
+                        sha256=combined_sha,
+                        collected_at=utc_now_iso(),
+                        verification_status=VerificationStatus.FAILED,
+                        summary=f"Invalid surface_issuing_paths_json: {exc}",
+                        details={"error": f"invalid_surface_issuing_paths_json: {exc}"},
+                        limitations=["Invalid issuing-path configuration; safe abstention preserved."],
+                    ),
+                    security_events,
+                )
+
+        if pubkey_resolved is not None:
+            kid = (verify_pubkey_id or "worker-ed25519").strip()
+            cli_args.extend(["--verify-pubkey-pem", f"{kid}={pubkey_resolved}"])
+        if req_crypto:
+            cli_args.append("--require-crypto-verification")
+        if not redact_paths:
+            cli_args.append("--no-redact-plaintext-paths")
+        if max_latency_s is not None and str(max_latency_s).strip() != "":
+            cli_args.extend(["--max-latency-s", str(float(max_latency_s))])
+
+        rc, parsed, err = self._run_siu_module("mcp_siu.d1_provenance", cli_args)
+        if rc is None or rc not in (0, 10, 20, 30) or not isinstance(parsed, dict) or parsed.get("schema") != "d1-enrichment-detection-v1":
+            safe_err = sanitize_sensitive_text(err or f"exit_code={rc}")
+            security_events.append(
+                SecurityEvent(
+                    event_id=f"sec-d1-err-{len(security_events)+1}",
+                    category="TOOL_FAILURE",
+                    action="RECORDED",
+                    detail=f"mcp_siu.d1_provenance failed: {safe_err[:400]}",
+                )
+            )
+            return (
+                EvidenceRecord(
+                    evidence_id=self._next_id("ev-siu-d1"),
+                    source_tool="mcp-siu-d1-enrich",
+                    kind="siu_d1_provenance_analysis",
+                    artifact_uri=str(hits_resolved),
+                    sha256=combined_sha,
+                    collected_at=utc_now_iso(),
+                    verification_status=VerificationStatus.FAILED,
+                    summary=f"MCP-SIU D1 provenance enrichment failed: {safe_err[:200]}",
+                    details={"error": safe_err[:500], "returncode": rc},
+                    limitations=["D1 provenance pipeline did not complete; safe abstention preserved."],
+                ),
+                security_events,
+            )
+
+        enrichment = parsed.get("enrichment") or {}
+        detection = parsed.get("detection") or {}
+        gate = parsed.get("pipeline_verdict_gate") or {}
+        cov = enrichment.get("coverage_summary") or {}
+        trust = enrichment.get("trust_boundary") or {}
+        pt_safety = enrichment.get("plaintext_path_safety") or {}
+        alerts = enrichment.get("coverage_alerts") or []
+        events = enrichment.get("events") or []
+        status_counts = cov.get("status_counts") or {}
+
+        sig_failures = [
+            ev
+            for ev in events
+            if ev.get("enrichment_status")
+            in ("SIGNATURE_VERIFICATION_FAILED", "MISSING_VERIFICATION_KEY", "TOKEN_MISMATCH")
+        ]
+        if sig_failures:
+            security_events.append(
+                SecurityEvent(
+                    event_id=f"sec-d1-sig-{len(security_events)+1}",
+                    category="SIGNATURE_VERIFICATION_FAILED",
+                    action="RECORDED",
+                    detail=(
+                        f"D1 token provenance/signature check failed on {len(sig_failures)} "
+                        f"canary event(s): {sorted({e.get('enrichment_status') for e in sig_failures})}."
+                    ),
+                )
+            )
+
+        if trust.get("assurance_dependency"):
+            limitations.append(str(trust["assurance_dependency"]))
+        if alerts:
+            limitations.append(
+                f"Coverage/safety alerts emitted: {[a.get('code') for a in alerts]}."
+            )
+        limitations.append(
+            "AUTOMATED_CONFIG_URL_RETRIEVAL establishes automated URL retrieval only; "
+            "instruction_following remains NOT_ESTABLISHED."
+        )
+
+        # Sanitize all output details before storing in EvidenceRecord.
+        sanitized_details = sanitize_evidence_payload(
+            {
+                "pipeline_schema": parsed.get("schema"),
+                "pipeline_report_sha256": parsed.get("report_sha256"),
+                "requests_artifact": str(req_resolved),
+                "canary_hits_artifact": str(hits_resolved),
+                "enrichment_provenance": enrichment.get("enrichment_provenance"),
+                "coverage_summary": cov,
+                "trust_boundary": trust,
+                "plaintext_path_safety": pt_safety,
+                "coverage_alerts": alerts,
+                "detection_verdict": detection.get("status") or detection.get("verdict"),
+                "detection_verdict_reason": detection.get("reason") or detection.get("verdict_reason"),
+                "detection_finding_count": len(detection.get("findings") or []),
+                "detection_summary": detection.get("summary") or {},
+                "pipeline_verdict_gate": gate,
+                "instruction_following": "NOT_ESTABLISHED",
+                "signature_failure_count": len(sig_failures),
+            }
+        )
+
+        resolved_n = int(cov.get("resolved") or 0)
+        total_n = int(cov.get("total_canary_hits") or 0)
+        approved_n = int(gate.get("approved_finding_count") or 0)
+        gated_n = int(gate.get("gated_finding_count") or 0)
+        crypto_verified = bool(trust.get("offline_signature_verified"))
+
+        summary = sanitize_sensitive_text(
+            f"MCP-SIU D1 provenance pipeline: coverage={resolved_n}/{total_n}, "
+            f"detection_verdict={detection.get('status') or detection.get('verdict')}, "
+            f"approved_findings={approved_n}, gated_findings={gated_n}, "
+            f"offline_signature_verified={crypto_verified}, "
+            f"storage_mode={pt_safety.get('storage_mode')}."
+        )
+
+        return (
+            EvidenceRecord(
+                evidence_id=self._next_id("ev-siu-d1"),
+                source_tool="mcp-siu-d1-enrich",
+                kind="siu_d1_provenance_analysis",
+                artifact_uri=str(hits_resolved),
+                sha256=combined_sha,
+                collected_at=utc_now_iso(),
+                verification_status=VerificationStatus.VERIFIED,
+                summary=summary,
+                details=sanitized_details,
+                limitations=limitations,
+            ),
+            security_events,
         )

@@ -120,6 +120,7 @@ class ReportVerificationResult:
     schema_ok: bool
     key_id: str | None
     errors: tuple[str, ...]
+    trust_level: str = "VERIFICATION_FAILED"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -128,6 +129,7 @@ class ReportVerificationResult:
             "signature_ok": self.signature_ok,
             "schema_ok": self.schema_ok,
             "key_id": self.key_id,
+            "trust_level": self.trust_level,
             "errors": list(self.errors),
         }
 
@@ -196,6 +198,12 @@ def verify_signed_report(
                         errors.append(f"Ed25519 signature verification failed: {exc}")
 
     valid = schema_ok and integrity_ok and signature_ok and not errors
+    if valid and signature_ok:
+        trust_level = "CRYPTOGRAPHICALLY_VERIFIED"
+    elif not isinstance(sig_block, dict) and schema_ok and integrity_ok:
+        trust_level = "UNSIGNED"
+    else:
+        trust_level = "VERIFICATION_FAILED"
     return ReportVerificationResult(
         valid=valid,
         integrity_ok=integrity_ok,
@@ -203,4 +211,5 @@ def verify_signed_report(
         schema_ok=schema_ok,
         key_id=key_id,
         errors=tuple(errors),
+        trust_level=trust_level,
     )

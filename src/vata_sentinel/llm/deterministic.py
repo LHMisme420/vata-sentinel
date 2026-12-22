@@ -71,6 +71,25 @@ class DeterministicDemoProvider(LLMProvider):
                 c_args["check"] = str(canary["check"])
             plan.append(("verify_canary_with_siu", c_args))
 
+        for d1_item in artifacts.get("d1_telemetry") or []:
+            d1_args: dict[str, Any] = {
+                "requests_path": d1_item["requests_path"],
+                "canary_hits_path": d1_item["canary_hits_path"],
+            }
+            for opt_key in (
+                "issuing_path_manifest_path",
+                "surface_issuing_paths_json",
+                "verify_pubkey_pem_path",
+                "verify_pubkey_id",
+                "require_crypto_verification",
+                "min_coverage_threshold",
+                "max_latency_s",
+                "redact_plaintext_paths",
+            ):
+                if d1_item.get(opt_key) is not None:
+                    d1_args[opt_key] = d1_item[opt_key]
+            plan.append(("analyze_d1_provenance_with_siu", d1_args))
+
         for live_target in artifacts.get("live_targets") or []:
             plan.append(("run_authscan_scan", {"target": live_target}))
 

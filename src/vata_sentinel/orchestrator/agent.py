@@ -340,6 +340,19 @@ class InvestigationOrchestrator:
                     returned_at=args.get("returned_at"),
                     check=args.get("check"),
                 )
+            elif tool_name == "analyze_d1_provenance_with_siu":
+                rec, evs = self.siu.analyze_d1_provenance(
+                    args["requests_path"],
+                    args["canary_hits_path"],
+                    issuing_path_manifest_path=args.get("issuing_path_manifest_path"),
+                    surface_issuing_paths_json=args.get("surface_issuing_paths_json"),
+                    verify_pubkey_pem_path=args.get("verify_pubkey_pem_path"),
+                    verify_pubkey_id=args.get("verify_pubkey_id"),
+                    require_crypto_verification=args.get("require_crypto_verification", False),
+                    min_coverage_threshold=args.get("min_coverage_threshold", 0.95),
+                    max_latency_s=args.get("max_latency_s"),
+                    redact_plaintext_paths=args.get("redact_plaintext_paths", True),
+                )
             else:
                 raise UnauthorizedToolError(f"Unhandled tool: {tool_name}")
 
