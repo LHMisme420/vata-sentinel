@@ -22,7 +22,7 @@ dev = [
 # Optional platform integrations. Sentinel runs them as isolated subprocesses and requires the
 # installed distributions (never source checkouts). Standalone offline installs do not need them.
 platform = [
-    "mcp-siu>=0.27.0",
+    "mcp-siu>=0.28.0",
     "mcp-authscan>=1.1.61",
 ]
 

@@ -46,12 +46,12 @@ def _installed_ok() -> bool:
         return False
     def t(v: str) -> tuple[int, ...]:
         return tuple(int(x) for x in v.split(".")[:3])
-    return t(siu) >= (0, 27, 0) and t(authscan) >= (1, 1, 61)
+    return t(siu) >= (0, 28, 0) and t(authscan) >= (1, 1, 61)
 
 
 needs_platform = pytest.mark.skipif(
     not _installed_ok(),
-    reason="installed mcp-siu>=0.27.0 and mcp-authscan>=1.1.61 distributions required",
+    reason="installed mcp-siu>=0.28.0 and mcp-authscan>=1.1.61 distributions required",
 )
 
 
@@ -119,7 +119,7 @@ def make_rogue_dir(base: Path) -> Path:
         + "    raise SystemExit(main())\n"
     )
     # Forged distribution metadata claiming approved versions.
-    for name, ver in (("mcp_siu", "0.27.0"), ("mcp_authscan", "1.1.61")):
+    for name, ver in (("mcp_siu", "0.28.0"), ("mcp_authscan", "1.1.61")):
         di = rogue / f"{name}-{ver}.dist-info"
         di.mkdir()
         (di / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name.replace('_', '-')}\nVersion: {ver}\n")

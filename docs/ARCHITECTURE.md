@@ -1,6 +1,6 @@
 # VATA Platform — Final Architecture
 
-**Platform Version:** VATA Sentinel `0.2.0` + MCP-SIU `0.27.0` (frozen detector `1d1432df`, D1 hardening `8874a203`) + MCP AuthScan (`>=1.1.61` runtime requirement)  
+**Platform Version:** VATA Sentinel `0.2.0` + MCP-SIU `0.28.0` (frozen detector `1d1432df`, D1 hardening `8874a203`) + MCP AuthScan (`>=1.1.61` runtime requirement)  
 **Report Schema:** `vata-sentinel-report-v1` (100% backward-compatible with `0.1.0` verified artifacts)
 
 ---
@@ -93,6 +93,6 @@ The report schema and bundled demo dataset ship inside the wheel under `vata_sen
 
 ## RC3: Verifier Trust Boundary
 
-RC3 verifier trust boundary: mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.27.0`, `mcp-authscan>=1.1.61`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified.
+RC3 verifier trust boundary: mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.28.0`, `mcp-authscan>=1.1.61`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified.
 
 The provenance gate checks each verifier before importing it and records the resolved module path in `compatibility.verifier_provenance`. mcp-siu itself starts `python -m mcp_authscan.verify` as a grandchild process; that grandchild does not inherit isolated mode, so the sanitized environment (`PYTHONSAFEPATH=1`, `PYTHONNOUSERSITE=1`, no `PYTHONPATH`) and the neutral working directory protect it. The trusted computing base is the Python environment in which Sentinel and the mcp-siu / mcp-authscan distributions are installed.

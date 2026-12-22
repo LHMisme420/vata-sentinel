@@ -2,6 +2,12 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.2.0] — 2026-12-22 (Final release preparation — mcp-siu dependency floor)
+
+### Changed
+- Raised the minimum `mcp-siu` version from `>=0.27.0` to `>=0.28.0` in the `platform` extra, the verifier provenance gate, and the test skip conditions. PyPI `mcp-siu 0.27.0` is an earlier build (from `a00d3cd`) that does not contain the D1 provenance hardening from `8874a203`; `mcp-siu 0.28.0` is the version-only release of `8874a203`. With the raised floor, `pip` cannot silently resolve the older PyPI `0.27.0` build.
+- No change to Sentinel behavior other than the version floor; the RC3 verifier isolation design is unchanged.
+
 ## [0.2.0-rc3] — 2026-12-22 (Private Release Candidate 3 — verifier import-path remediation)
 
 ### Security

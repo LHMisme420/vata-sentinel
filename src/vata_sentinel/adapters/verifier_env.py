@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Any
 
-MIN_SIU_VERSION_STR = "0.27.0"
+MIN_SIU_VERSION_STR = "0.28.0"
 MIN_AUTHSCAN_ENGINE_VERSION_STR = "1.1.61"
 
 # Exit code used by the gate when a verifier is missing, incompatible, or not installed-distribution code.
@@ -92,7 +92,7 @@ import sys as _sys
 import sysconfig as _sysconfig
 
 _REQ = {
-    "mcp_siu": ("mcp-siu", (0, 27, 0)),
+    "mcp_siu": ("mcp-siu", (0, 28, 0)),
     "mcp_authscan": ("mcp-authscan", (1, 1, 61)),
 }
 _MARKER = "VATA_VERIFIER_PROVENANCE "

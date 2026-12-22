@@ -9,7 +9,7 @@ import pytest
 
 # RC3: mcp-siu is loaded only from an installed distribution (the RC2 /workspace/mcp-siu source
 # fallback was removed). Tests that exercise real mcp-siu execution therefore skip when the
-# mcp-siu>=0.27.0 distribution is not installed in the test interpreter's environment.
+# mcp-siu>=0.28.0 distribution is not installed in the test interpreter's environment.
 _REAL_SIU_TESTS = {
     "test_siu_real_integration_traffic_canary_and_tamper",
     "test_end_to_end_cli_demo_and_verify_report",
@@ -33,7 +33,7 @@ def _installed_siu_available() -> bool:
     except importlib.metadata.PackageNotFoundError:
         return False
     try:
-        return tuple(int(x) for x in version.split(".")[:3]) >= (0, 27, 0)
+        return tuple(int(x) for x in version.split(".")[:3]) >= (0, 28, 0)
     except ValueError:
         return False
 
@@ -41,7 +41,7 @@ def _installed_siu_available() -> bool:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if _installed_siu_available():
         return
-    skip = pytest.mark.skip(reason="installed mcp-siu>=0.27.0 distribution required (source checkouts are not used)")
+    skip = pytest.mark.skip(reason="installed mcp-siu>=0.28.0 distribution required (source checkouts are not used)")
     for item in items:
         if item.originalname in _REAL_SIU_TESTS or item.name.split("[")[0] in _REAL_SIU_TESTS:
             item.add_marker(skip)
