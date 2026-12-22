@@ -777,3 +777,60 @@ def test_historical_dec19_21_raw_d1_mapped_and_unmapped_through_sentinel(tmp_pat
     )
     assert res_unmapped.findings[0].verdict == ClaimVerdict.NOT_ESTABLISHED
     assert "approved_findings=0" in res_unmapped.findings[0].reasoning
+
+
+def test_phase4_adversarial_security_review_regressions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Regressions for all 4 Phase 4 independent adversarial review findings."""
+    from vata_sentinel.security import UnauthorizedToolError, validate_tool_call
+
+    # Finding #1: Untrusted LLM cannot pass redact_plaintext_paths=False via tool call
+    with pytest.raises(UnauthorizedToolError):
+        validate_tool_call(
+            "analyze_d1_provenance_with_siu",
+            {
+                "requests_path": "/tmp/a.json",
+                "canary_hits_path": "/tmp/b.json",
+                "redact_plaintext_paths": False,
+            },
+        )
+
+    # Finding #2: Duplicate SHA256SUMS entries and symlink escape on signed_investigation_report.json are rejected
+    op_priv, op_pub, _ = _write_key_files(tmp_path)
+    policy = TargetAuthorizationPolicy(allowed_artifact_roots=(str(tmp_path),))
+    res = InvestigationOrchestrator(llm_provider=DeterministicDemoProvider(), policy=policy).run(
+        InvestigationBrief(
+            incident_id="INC-P4-BUNDLE",
+            summary="Phase 4 bundle check.",
+            claims=[InvestigationClaim("C1", "Generic.", "generic")],
+        ),
+        private_key_b64=op_priv.read_text(encoding="utf-8").strip(),
+        key_id="test-op",
+    )
+    case_dir = tmp_path / "p4_bundle"
+    write_case_bundle(res.report, case_dir)
+    sums_text = (case_dir / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    (case_dir / "SHA256SUMS.txt").write_text(sums_text + sums_text, encoding="utf-8")
+    vres = verify_case_bundle(case_dir, load_public_keys(op_pub))
+    assert vres["valid"] is False
+    assert any("duplicate" in e.lower() for e in vres["errors"])
+
+    # Finding #3: Malformed artifacts.canaries returns EXIT_INVALID_INPUT (10), not runtime error (30)
+    bad_canary_man = tmp_path / "bad_canary.json"
+    bad_canary_man.write_text(
+        json.dumps(
+            {
+                "incident_id": "INC-BAD-CANARY",
+                "artifacts": {"canaries": [{"token_path": "only_one_field.txt"}]},
+                "claims": [{"claim_id": "C1", "claim": "Check.", "claim_type": "generic"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert cli_main(["investigate", str(bad_canary_man)]) == EXIT_INVALID_INPUT
+    capsys.readouterr()
+
+    # Finding #4: PEM private key blocks are redacted by defense-in-depth sanitizer
+    pem_sample = "leak:\n-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEISECRETKEYDATA\n-----END PRIVATE KEY-----\nend"
+    cleaned = sanitize_sensitive_text(pem_sample)
+    assert "SECRETKEYDATA" not in cleaned
+    assert "[REDACTED_PRIVATE_KEY]" in cleaned

@@ -112,14 +112,20 @@ def _load_manifest_and_run(
     if raw_artifacts.get("traffic_logs"):
         artifacts["traffic_logs"] = [_resolve_rel(p) for p in raw_artifacts["traffic_logs"]]
     if raw_artifacts.get("canaries"):
-        artifacts["canaries"] = [
-            {
-                **c,
-                "token_path": _resolve_rel(c["token_path"]),
-                "pub_key_path": _resolve_rel(c["pub_key_path"]),
-            }
-            for c in raw_artifacts["canaries"]
-        ]
+        canary_list: list[dict[str, Any]] = []
+        for c in raw_artifacts["canaries"]:
+            if not isinstance(c, dict) or not c.get("token_path") or not c.get("pub_key_path"):
+                raise ManifestValidationError(
+                    "Each entry in artifacts.canaries requires 'token_path' and 'pub_key_path'."
+                )
+            canary_list.append(
+                {
+                    **c,
+                    "token_path": _resolve_rel(c["token_path"]),
+                    "pub_key_path": _resolve_rel(c["pub_key_path"]),
+                }
+            )
+        artifacts["canaries"] = canary_list
     if raw_artifacts.get("d1_telemetry"):
         d1_list: list[dict[str, Any]] = []
         for item in raw_artifacts["d1_telemetry"]:

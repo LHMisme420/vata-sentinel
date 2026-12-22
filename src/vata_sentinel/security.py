@@ -203,7 +203,6 @@ ALLOWLISTED_READ_ONLY_TOOLS: dict[str, dict[str, Any]] = {
             "require_crypto_verification",
             "min_coverage_threshold",
             "max_latency_s",
-            "redact_plaintext_paths",
         ],
     },
     "finish_investigation": {
@@ -245,6 +244,10 @@ _QUERY_SECRET_RE = re.compile(
 _BEARER_SECRET_RE = re.compile(r"(Bearer\s+)([A-Za-z0-9._~+/=-]{8,})", re.IGNORECASE)
 _API_KEY_PREFIX_RE = re.compile(r"\b((?:xai|sk|ghp|gho|glpat|AKIA)[-_A-Za-z0-9]{12,})\b")
 _CANARY_SIG_RE = re.compile(r"\b([a-z][0-9a-z]{6}[0-9a-f]{8})\.([A-Za-z0-9_-]{40,}={0,2})\b")
+_PEM_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    re.MULTILINE,
+)
 _SENSITIVE_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_/-])(/(?:\.env(?:\.[A-Za-z0-9_-]+)?|\.git(?:/[^\s\"'<>]*)?|internal/[^\s\"'<>]+|\.well-known/mcp[^\s\"'<>]*))",
     re.IGNORECASE,
@@ -255,7 +258,8 @@ def sanitize_sensitive_text(text: str) -> str:
     """Defense-in-depth sanitizer removing secrets, raw Ed25519 canary sigs, and sensitive paths."""
     if not text:
         return text
-    out = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", text)
+    out = _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", text)
+    out = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", out)
     out = _BEARER_SECRET_RE.sub(r"\1[REDACTED]", out)
     out = _API_KEY_PREFIX_RE.sub("[REDACTED_SECRET]", out)
     out = _CANARY_SIG_RE.sub(r"\1.[REDACTED_SIG]", out)

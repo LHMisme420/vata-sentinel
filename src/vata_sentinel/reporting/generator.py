@@ -234,6 +234,7 @@ def verify_case_bundle(
         else:
             all_match = True
             seen_report = False
+            seen_names: set[str] = set()
             for line in entries:
                 parts = line.split(None, 1)
                 if len(parts) != 2:
@@ -241,6 +242,15 @@ def verify_case_bundle(
                     all_match = False
                     continue
                 expected_hex, rel_name = parts[0].lower(), parts[1].strip()
+                if rel_name in seen_names:
+                    errors.append(f"Duplicate SHA256SUMS entry for {rel_name!r}")
+                    all_match = False
+                    continue
+                seen_names.add(rel_name)
+                if len(expected_hex) != 64 or any(c not in "0123456789abcdef" for c in expected_hex):
+                    errors.append(f"Invalid SHA-256 hex digest for {rel_name!r}: {expected_hex!r}")
+                    all_match = False
+                    continue
                 target = (root / rel_name).resolve()
                 try:
                     target.relative_to(root.resolve())
@@ -271,6 +281,10 @@ def verify_case_bundle(
     if not report_path.is_file():
         errors.append(f"Missing signed_investigation_report.json in {root}")
     else:
+        try:
+            report_path.resolve().relative_to(root.resolve())
+        except ValueError:
+            errors.append("Disallowed symlink escape for signed_investigation_report.json.")
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
             schema_errs = validate_report_schema(report, schema_path=schema_path)

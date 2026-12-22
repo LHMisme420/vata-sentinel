@@ -351,7 +351,7 @@ class InvestigationOrchestrator:
                     require_crypto_verification=args.get("require_crypto_verification", False),
                     min_coverage_threshold=args.get("min_coverage_threshold", 0.95),
                     max_latency_s=args.get("max_latency_s"),
-                    redact_plaintext_paths=args.get("redact_plaintext_paths", True),
+                    redact_plaintext_paths=True,
                 )
             else:
                 raise UnauthorizedToolError(f"Unhandled tool: {tool_name}")
