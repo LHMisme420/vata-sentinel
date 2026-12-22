@@ -16,6 +16,15 @@ from urllib.parse import urlparse
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from vata_sentinel.adapters.verifier_env import (
+    GATE_SOURCE,
+    MIN_SIU_VERSION_STR,
+    VERIFIER_UNAVAILABLE_EXIT,
+    isolated_python,
+    neutral_cwd,
+    sanitized_subprocess_env,
+    strip_provenance,
+)
 from vata_sentinel.models import EvidenceRecord, SecurityEvent, VerificationStatus, utc_now_iso
 from vata_sentinel.reporting.signing import canonical_json_bytes, load_public_keys, sha256_hex
 from vata_sentinel.security import (
@@ -85,16 +94,14 @@ class MCPSIUAdapter:
     ) -> None:
         self.policy = policy
         self.python_executable = python_executable or sys.executable
-        env_path = os.environ.get("MCP_SIU_PATH")
-        default_repo = Path("/workspace/mcp-siu")
+        # RC3: verifier code is loaded only from installed distributions of this interpreter's
+        # environment. Source-directory overrides are accepted for API compatibility but ignored.
+        self.siu_repo_path: Path | None = None
+        self.ignored_source_overrides: list[str] = []
         if siu_repo_path is not None:
-            self.siu_repo_path: Path | None = Path(siu_repo_path)
-        elif env_path:
-            self.siu_repo_path = Path(env_path)
-        elif default_repo.is_dir():
-            self.siu_repo_path = default_repo
-        else:
-            self.siu_repo_path = None
+            self.ignored_source_overrides.append("siu_repo_path argument")
+        if os.environ.get("MCP_SIU_PATH"):
+            self.ignored_source_overrides.append("MCP_SIU_PATH environment variable")
         self.timeout_seconds = timeout_seconds
         self._counter = 0
         self._compat_cache: dict[str, Any] | None = None
@@ -104,45 +111,28 @@ class MCPSIUAdapter:
         return f"{prefix}-{self._counter:03d}"
 
     def _subprocess_env(self) -> dict[str, str]:
-        env = dict(os.environ)
-        if self.siu_repo_path is not None:
-            existing = env.get("PYTHONPATH", "")
-            env["PYTHONPATH"] = (
-                f"{self.siu_repo_path}:{existing}" if existing else str(self.siu_repo_path)
-            )
-        return env
+        return sanitized_subprocess_env()
+
+    def _gate_command(self, mode: str, module: str | None = None, args: list[str] | None = None) -> list[str]:
+        cmd = [*isolated_python(self.python_executable), "-c", GATE_SOURCE, mode]
+        if module is not None:
+            cmd.append(module)
+        cmd.extend(args or [])
+        return cmd
 
     def check_compatibility(self, *, refresh: bool = False) -> dict[str, Any]:
         """Inspect runtime mcp-siu and mcp-authscan availability and version compatibility."""
         if self._compat_cache is not None and not refresh:
             return dict(self._compat_cache)
 
-        probe_code = (
-            "import importlib.metadata as m, importlib.util as u, json\n"
-            "def ver(name):\n"
-            "    try:\n"
-            "        return m.version(name)\n"
-            "    except Exception:\n"
-            "        return None\n"
-            "def has_mod(name):\n"
-            "    try:\n"
-            "        return u.find_spec(name) is not None\n"
-            "    except Exception:\n"
-            "        return False\n"
-            "print(json.dumps({"
-            "'siu_importable': has_mod('mcp_siu'), "
-            "'siu_version': ver('mcp-siu'), "
-            "'authscan_version': ver('mcp-authscan'), "
-            "'authscan_verify_available': has_mod('mcp_authscan.verify')"
-            "}))\n"
-        )
         try:
             proc = subprocess.run(
-                [self.python_executable, "-c", probe_code],
+                self._gate_command("probe"),
                 capture_output=True,
                 text=True,
                 timeout=min(self.timeout_seconds, 10.0),
                 env=self._subprocess_env(),
+                cwd=neutral_cwd(),
                 check=False,
             )
             probe = json.loads((proc.stdout or "").strip()) if proc.returncode == 0 else {}
@@ -162,8 +152,12 @@ class MCPSIUAdapter:
 
         info: dict[str, Any] = {
             "siu_available": siu_available,
-            "siu_version": siu_version or ("repo-checkout" if self.siu_repo_path is not None else None),
-            "siu_source": str(self.siu_repo_path) if self.siu_repo_path is not None else "installed",
+            "siu_version": siu_version,
+            "siu_source": "installed",
+            "verifier_launch": "isolated (-I) interpreter, sanitized environment, installed distributions only",
+            "min_siu_version": MIN_SIU_VERSION_STR,
+            "verifier_provenance": probe.get("provenance"),
+            "ignored_source_overrides": list(self.ignored_source_overrides),
             "authscan_version": authscan_version,
             "authscan_verify_available": authscan_verify_available,
             "min_authscan_version": MIN_AUTHSCAN_VERSION_STR,
@@ -175,7 +169,7 @@ class MCPSIUAdapter:
         return info
 
     def _run_siu_module(self, module: str, args: list[str]) -> tuple[int | None, dict[str, Any] | None, str]:
-        cmd = [self.python_executable, "-m", module, *args]
+        cmd = self._gate_command("module", module, list(args))
         try:
             proc = subprocess.run(
                 cmd,
@@ -183,6 +177,7 @@ class MCPSIUAdapter:
                 text=True,
                 timeout=self.timeout_seconds,
                 env=self._subprocess_env(),
+                cwd=neutral_cwd(),
                 check=False,
             )
         except FileNotFoundError:
@@ -191,13 +186,16 @@ class MCPSIUAdapter:
             return None, None, f"Subprocess timed out after {self.timeout_seconds}s"
 
         stdout = (proc.stdout or "").strip()
+        stderr_clean = strip_provenance(proc.stderr)
+        if proc.returncode == VERIFIER_UNAVAILABLE_EXIT:
+            return proc.returncode, None, (stderr_clean or "Required verifier is unavailable in the authorized environment")[:400]
         if not stdout:
-            return proc.returncode, None, (proc.stderr or "Empty stdout from mcp-siu").strip()[:400]
+            return proc.returncode, None, (stderr_clean or "Empty stdout from mcp-siu")[:400]
         try:
             parsed = json.loads(stdout)
             if not isinstance(parsed, dict):
                 return proc.returncode, None, "mcp-siu output JSON root was not an object"
-            return proc.returncode, parsed, (proc.stderr or "").strip()[:300]
+            return proc.returncode, parsed, stderr_clean[:300]
         except json.JSONDecodeError as exc:
             return proc.returncode, None, f"Malformed JSON from {module}: {exc}"
 

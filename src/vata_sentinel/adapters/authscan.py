@@ -5,12 +5,20 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from vata_sentinel.adapters.verifier_env import (
+    GATE_SOURCE,
+    VERIFIER_UNAVAILABLE_EXIT,
+    isolated_python,
+    neutral_cwd,
+    sanitized_subprocess_env,
+    strip_provenance,
+)
 from vata_sentinel.models import EvidenceRecord, SecurityEvent, VerificationStatus, utc_now_iso
 from vata_sentinel.security import (
     DISALLOWED_AUTHSCAN_FLAGS,
@@ -56,7 +64,12 @@ class MCPAuthScanAdapter:
         timeout_seconds: float = 60.0,
     ) -> None:
         self.policy = policy
-        self.binary = binary or shutil.which("mcp-authscan") or "mcp-authscan"
+        # RC3: by default the mcp-authscan CLI runs as "<this interpreter> -I" through the verifier
+        # gate, which requires the installed mcp-authscan distribution (>=1.1.61). It is never
+        # resolved from PATH, the working directory, or PYTHONPATH. An explicit binary argument is an
+        # operator-selected executable; it still receives a sanitized environment.
+        self.binary = binary
+        self.python_executable = sys.executable
         self.timeout_seconds = timeout_seconds
         self._counter = 0
 
@@ -67,19 +80,30 @@ class MCPAuthScanAdapter:
     def _file_sha256(self, path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
+    @property
+    def command_label(self) -> str:
+        return self.binary or f"{self.python_executable} -I -m mcp_authscan (installed distribution)"
+
+    def _cli_command(self, args: list[str]) -> list[str]:
+        if self.binary:
+            return [self.binary, *args]
+        return [*isolated_python(self.python_executable), "-c", GATE_SOURCE, "module", "mcp_authscan", *args]
+
     def detect_cli_version(self) -> dict[str, Any]:
         """Inspect the configured mcp-authscan CLI version without mutating state."""
         try:
             proc = subprocess.run(
-                [self.binary, "--version"],
+                self._cli_command(["--version"]),
                 capture_output=True,
                 text=True,
                 timeout=min(self.timeout_seconds, 10.0),
+                env=sanitized_subprocess_env(),
+                cwd=neutral_cwd(),
                 check=False,
             )
         except FileNotFoundError:
             return {
-                "binary": self.binary,
+                "binary": self.command_label,
                 "available": False,
                 "version": None,
                 "supports_siu_verify": False,
@@ -89,7 +113,7 @@ class MCPAuthScanAdapter:
             }
         except subprocess.TimeoutExpired:
             return {
-                "binary": self.binary,
+                "binary": self.command_label,
                 "available": False,
                 "version": None,
                 "supports_siu_verify": False,
@@ -98,12 +122,22 @@ class MCPAuthScanAdapter:
                 "error": "Version check timed out",
             }
 
-        combined = ((proc.stdout or "") + " " + (proc.stderr or "")).strip()
+        if proc.returncode == VERIFIER_UNAVAILABLE_EXIT and not self.binary:
+            return {
+                "binary": self.command_label,
+                "available": False,
+                "version": None,
+                "supports_siu_verify": False,
+                "min_siu_version": MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR,
+                "raw_output": "",
+                "error": strip_provenance(proc.stderr)[:200] or "installed mcp-authscan verifier unavailable",
+            }
+        combined = ((proc.stdout or "") + " " + strip_provenance(proc.stderr)).strip()
         parsed = parse_semver(combined)
         version_str = f"{parsed[0]}.{parsed[1]}.{parsed[2]}" if parsed else None
         supports_verify = bool(parsed and parsed >= MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION)
         return {
-            "binary": self.binary,
+            "binary": self.command_label,
             "available": proc.returncode == 0,
             "version": version_str,
             "supports_siu_verify": supports_verify,
@@ -136,7 +170,7 @@ class MCPAuthScanAdapter:
             validated_target = str(self.policy.authorize_artifact_path(target))
 
         effective_contact = contact or self.policy.contact or "security@vata.local"
-        cmd = [self.binary, "--json", "--contact", effective_contact]
+        cmd = [*([self.binary] if self.binary else [self.command_label]), "--json", "--contact", effective_contact]
 
         eff_auth_by = authorized_by or self.policy.authorized_by
         if eff_auth_by:
@@ -181,10 +215,12 @@ class MCPAuthScanAdapter:
 
         try:
             proc = subprocess.run(
-                cmd,
+                self._cli_command(cmd[1:]),
                 capture_output=True,
                 text=True,
                 timeout=self.timeout_seconds,
+                env=sanitized_subprocess_env(),
+                cwd=neutral_cwd(),
                 check=False,
             )
         except FileNotFoundError:
@@ -193,7 +229,7 @@ class MCPAuthScanAdapter:
                     event_id=f"sec-{ev_id}",
                     category="TOOL_FAILURE",
                     action="RECORDED",
-                    detail=f"mcp-authscan binary not found: {self.binary!r}",
+                    detail=f"mcp-authscan binary not found: {self.command_label!r}",
                 )
             )
             return (
@@ -205,7 +241,7 @@ class MCPAuthScanAdapter:
                     sha256=hashlib.sha256(f"missing-binary:{target}".encode()).hexdigest(),
                     collected_at=now,
                     verification_status=VerificationStatus.FAILED,
-                    summary=f"mcp-authscan binary not found ({self.binary!r}).",
+                    summary=f"mcp-authscan binary not found ({self.command_label!r}).",
                     details={"command": cmd, "error": "FileNotFoundError"},
                     limitations=["Live scan did not execute because mcp-authscan binary was unavailable."],
                 ),

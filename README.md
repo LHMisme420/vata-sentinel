@@ -77,6 +77,11 @@ Exit code `0` means schema, canonical `report_sha256`, and Ed25519 `operator_sig
 pytest -v
 ```
 
+`mcp-siu` (>=0.27.0) and `mcp-authscan` (>=1.1.61) are optional platform integrations, available as the `platform` extra (`pip install "vata-sentinel[platform]"`). Sentinel loads them only from installed distributions in its own Python environment; source checkouts, `MCP_SIU_PATH` and `PYTHONPATH` are not used.
+
+- Repository development install (`pip install -e ".[dev]"`) without those distributions: `44 passed, 40 skipped` at RC3. Tests that execute real installed mcp-siu skip, including the 11 tests that need the authoritative `mcp_authscan.verify` engine (>=1.1.61). A skipped test is not a passed test.
+- Clean isolated install of the RC3 wheels plus `mcp-siu==0.27.0` and `mcp-authscan==1.1.61`, run outside the source tree: `84 passed, 0 skipped`.
+
 ## External Validation Package
 
 - [docs/VALIDATION.md](docs/VALIDATION.md) — architecture, threat model, security boundaries, qualification rules, test/CI results, and limitations.

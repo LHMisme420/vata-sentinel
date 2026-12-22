@@ -2,6 +2,23 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.2.0-rc3] — 2026-12-22 (Private Release Candidate 3 — verifier import-path remediation)
+
+### Security
+- **Removed the RC2 subprocess import-path fallback:** `MCPSIUAdapter` no longer prepends `/workspace/mcp-siu` (or `MCP_SIU_PATH`, or the `siu_repo_path` argument) to the `PYTHONPATH` of mcp-siu and `mcp_authscan.verify` subprocesses. In RC2 that directory took precedence over the installed wheels, so writable code there could replace both verification engines.
+- **Isolated verifier launch:** mcp-siu modules (`mcp_siu`, `mcp_siu.traffic`, `mcp_siu.canary`, `mcp_siu.d1_provenance`), `mcp_authscan.verify` and the default mcp-authscan CLI are started as `sys.executable -I` through a provenance gate. The environment is sanitized (all `PYTHON*` variables and `MCP_SIU_PATH` removed; `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set) and the subprocess working directory is the interpreter prefix, so neither the caller's working directory nor environment variables can inject verifier code, including into the `python -m mcp_authscan.verify` grandchild that mcp-siu starts itself.
+- **Installed, version-constrained verifiers only:** the gate runs a verifier only when its distribution is installed in the running interpreter's environment (`mcp-siu>=0.27.0`, `mcp-authscan>=1.1.61`) and the module resolves inside that installation. Otherwise it exits `97` without importing the module, and Sentinel records a tool failure; dependent claims abstain.
+- **Verifier provenance:** compatibility details now record `verifier_provenance` (distribution, installed version, resolved module path, authorization result) and any ignored source overrides.
+- **mcp-authscan CLI:** no longer resolved from `PATH`; by default it runs the installed mcp-authscan distribution through the same isolated gate. An explicitly supplied `binary` argument is still honored with a sanitized environment.
+
+### Added
+- Optional dependency extra `platform`: `mcp-siu>=0.27.0` and `mcp-authscan>=1.1.61` (`pip install "vata-sentinel[platform]"`).
+- Security regression tests `tests/test_rc3_verifier_isolation.py` (18 tests) covering forged verifiers via `PYTHONPATH`, `MCP_SIU_PATH`, the working directory, `siu_repo_path` and `/workspace/mcp-siu`, `PYTHONSTARTUP`/`PYTHONUSERBASE`/`PYTHONHOME`, CLI subprocess execution, missing and incompatible verifier distributions, and preserved report classifications.
+- Tests that execute real mcp-siu now skip when the mcp-siu distribution is not installed, instead of relying on a source checkout.
+
+### Documentation
+- Applied the RC2 documentation audit corrections, updated for RC3 behavior: unsigned vs. stripped vs. invalid signatures, internal inconsistency vs. tampering, limits of abstention, verifier trust boundary and dependency requirements, repository-local vs. clean isolated test results, repaired code fences in `docs/EVIDENCE_VERIFICATION.md`, corrected test counts and abstention wording in `docs/THREAT_MODEL.md`.
+
 ## [0.2.0-rc2] — 2026-12-22 (Private Release Candidate 2 — B1/B2 remediation)
 
 ### Fixed
