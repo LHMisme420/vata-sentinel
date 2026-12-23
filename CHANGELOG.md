@@ -2,6 +2,15 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.3.0] — 2026-12-23
+
+### Added
+- Deterministic signed-review applicability gate (`vata-sentinel gate-action`) and Python API for pre-action CLOSE and CONTAIN decisions. Exact incident, host, tenant and action binding, interval coverage, review freshness, trusted reviewer signature and conclusion must all agree. No model confidence can override a failed check.
+- Explicit fail-closed CLI exit contract and machine-readable receipt, regression tests and integration guidance.
+
+### Limitations
+- The caller must enforce the gate before action execution using a trusted incident and pinned reviewer keys; the gate neither executes actions nor proves the factual truth of an attestation. Existing investigation/report behavior is unchanged.
+
 ## [0.2.0] — 2026-12-22 (Final release preparation — mcp-siu dependency floor)
 
 ### Changed
