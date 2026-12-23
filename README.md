@@ -4,6 +4,21 @@
 
 VATA Sentinel integrates with the real [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan) and [MCP-SIU](https://github.com/LHMisme420/mcp-siu) toolchains through authorized, read-only adapters, enforces strict prompt-injection and target-scope boundaries, qualifies every claim into `SUPPORTED`, `CONTRADICTED`, or `NOT_ESTABLISHED` with provenance and limitations, and outputs JSON-Schema-validated, Ed25519-signed investigation reports compatible with `mcp-siu-opsign`.
 
+## Operational pilot — VATA Sentinel v0.3.0
+
+**Available for supervised, read-only evaluation; independent operational validation pending.**
+
+VATA separates a model's recommendation from the independent evidence required to qualify that recommendation. The v0.3.0 deterministic gate checks signed incident reviews against trusted event, host, tenant, action, time window and requested decision. It does not execute actions or replace the customer's authorization controls.
+
+- [Operational pilot guide](docs/PILOT.md): inputs, review/key ownership, two-week evaluation, scoring, deliverables and limitations.
+- [Published v0.3.0 release](https://github.com/LHMisme420/vata-sentinel/releases/tag/v0.3.0): wheel, source distribution and checksum manifest.
+- [Gate contract](#deterministic-evidence-applicability-gate) and [regression tests](tests/test_applicability.py).
+- [Historical technical validation](docs/VALIDATION.md): archived v0.1.0 results, not a v0.3.0 production benchmark.
+
+The existing v0.3.0 release workflow succeeded on the tagged source commit `fe76b7052432f009625261c83a320617cc760386`. The default branch has been synchronized with that release; use the pinned release for reproducible evaluation. No new release is implied by documentation updates.
+
+For the proposed pilot, run the gate on deidentified historical incident records with independently authorized reviews; no model calls, production writes or customer credentials are required. Operator-supplied synthetic retrospective replay results (94/94 mismatched consequential recommendations blocked; 48/48 matched preserved) motivate this control, not a claim of production efficacy.
+
 ## Core Components
 
 1. **Autonomous Investigation Orchestrator** (`src/vata_sentinel/orchestrator/agent.py`) — Bounded LLM investigation loop with step, tool-call, token, and wall-clock budgets plus deterministic termination and allowlisted read-only tool dispatch.
@@ -14,10 +29,12 @@ VATA Sentinel integrates with the real [MCP AuthScan](https://github.com/LHMisme
 4. **MCP-SIU Adapter** (`src/vata_sentinel/adapters/siu.py`) — Wraps real `mcp-siu` (`python -m mcp_siu`), `mcp-siu-traffic` (`python -m mcp_siu.traffic`), and `mcp-siu-canary` (`python -m mcp_siu.canary`), with fail-closed cryptographic and structural tamper detection.
 5. **Evidence Qualification Engine & Signed Reporting** (`src/vata_sentinel/qualification/`, `src/vata_sentinel/reporting/`) — Strictly enforces epistemic qualification rules, validates against `schemas/investigation_report.schema.json`, computes canonical SHA-256 digests, and signs/verifies with Ed25519 (`operator_signature` wire-compatible with `mcp-siu-opsign`).
 
-## Quickstart
+## Quickstart (source checkout for reproducible demos)
 
 ```bash
-cd /workspace/vata-sentinel
+git clone https://github.com/LHMisme420/vata-sentinel.git
+cd vata-sentinel
+git checkout v0.3.0
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -84,7 +101,7 @@ pytest -v
 
 ## External Validation Package
 
-- [docs/VALIDATION.md](docs/VALIDATION.md) — architecture, threat model, security boundaries, qualification rules, test/CI results, and limitations.
+- [docs/VALIDATION.md](docs/VALIDATION.md) — historical v0.1.0 architecture, threat model, security boundaries, qualification rules, test/CI results, and limitations.
 - [validation/](validation/) — archived live Grok signed report, public verification key, checksums, and redacted live-run transcript.
 - `bash scripts/reproduce_validation.sh` — one-command offline reproduction: verifies the archived live report, reruns the deterministic investigation, verifies it, and shows a one-byte tamper being rejected.
 
