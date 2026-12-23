@@ -5,8 +5,11 @@ from .generator import (
     build_investigation_report,
     render_markdown_summary,
     validate_report_schema,
+    verify_case_bundle,
+    write_case_bundle,
 )
 from .signing import (
+    ReportVerificationResult,
     canonical_json_bytes,
     compute_report_sha256,
     generate_ed25519_keypair,
@@ -18,9 +21,12 @@ from .signing import (
 
 __all__ = [
     "DEFAULT_SCHEMA_PATH",
+    "ReportVerificationResult",
     "build_investigation_report",
     "render_markdown_summary",
     "validate_report_schema",
+    "verify_case_bundle",
+    "write_case_bundle",
     "canonical_json_bytes",
     "compute_report_sha256",
     "generate_ed25519_keypair",

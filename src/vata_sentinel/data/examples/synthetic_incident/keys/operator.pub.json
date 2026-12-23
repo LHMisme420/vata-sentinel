@@ -1,0 +1,6 @@
+{
+  "key_id": "vata-demo-operator-1",
+  "alg": "ed25519",
+  "public_key": "LQmtA6a_PfafDmEpIWNtJPS4iT96SZmFWcl3kjWi9qY",
+  "note": "DEMO-ONLY public key for VATA Sentinel synthetic incident verification"
+}

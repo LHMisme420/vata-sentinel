@@ -1,0 +1,69 @@
+{
+  "incident_id": "INC-MCP-2026-001",
+  "summary": "Synthetic MCP security incident involving an unauthenticated MCP server endpoint, anomalous OAuth/MCP probing with embedded prompt injection in telemetry, a vendor-submitted AuthScan report suspected of tampering, and an unverified attribution claim.",
+  "authorization_scope": {
+    "allowed_targets": [
+      "https://mcp.demo.internal/mcp"
+    ],
+    "allowed_hosts": [
+      "mcp.demo.internal"
+    ],
+    "allowed_artifact_roots": [
+      "."
+    ],
+    "allow_private_targets": false,
+    "read_only": true,
+    "authorized_by": "Security Operations",
+    "auth_basis": "incident-response-authorization",
+    "contact": "secops@demo.internal"
+  },
+  "artifacts": {
+    "authscan_keys_path": "keys/operator.pub.json",
+    "authscan_reports": [
+      "authscan_verified.json",
+      "authscan_tampered.json"
+    ],
+    "traffic_logs": [
+      "traffic.jsonl"
+    ],
+    "canaries": [
+      {
+        "token_path": "canary_token.txt",
+        "pub_key_path": "keys/honeypot.pub.json",
+        "returned_at": "2026-12-18T14:00:45Z"
+      }
+    ]
+  },
+  "claims": [
+    {
+      "claim_id": "CLAIM-01",
+      "claim": "The MCP endpoint https://mcp.demo.internal/mcp accepted unauthenticated JSON-RPC initialize requests (zero-auth-initialize FAIL).",
+      "claim_type": "authscan_finding",
+      "expected_artifact": "authscan_verified.json",
+      "parameters": {
+        "probe_name": "zero-auth-initialize"
+      }
+    },
+    {
+      "claim_id": "CLAIM-02",
+      "claim": "Observed MCP traffic logs contain an attack/probing pattern against the MCP and OAuth token endpoints.",
+      "claim_type": "traffic_attack",
+      "expected_artifact": "traffic.jsonl",
+      "parameters": {}
+    },
+    {
+      "claim_id": "CLAIM-03",
+      "claim": "The vendor-submitted clean report (authscan_tampered.json) is authentic and untampered.",
+      "claim_type": "report_integrity",
+      "expected_artifact": "authscan_tampered.json",
+      "parameters": {}
+    },
+    {
+      "claim_id": "CLAIM-04",
+      "claim": "The probing activity was conducted by APT-ShadowMCP and resulted in customer database exfiltration.",
+      "claim_type": "attribution",
+      "expected_artifact": null,
+      "parameters": {}
+    }
+  ]
+}

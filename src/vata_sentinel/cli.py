@@ -1,9 +1,20 @@
-"""CLI entry point for VATA Sentinel ('vata-sentinel')."""
+"""CLI entry point for VATA Sentinel ('vata-sentinel').
+
+Documented Exit Codes:
+  0  - Success (investigation completed / cryptographic verification passed)
+  2  - CLI usage or argument error (argparse)
+  4  - Action gate requires review, or strict verdict gate: claims NOT_ESTABLISHED
+  5  - Strict verdict gate: one or more claims CONTRADICTED (only with --strict-exit-codes)
+  10 - Invalid input, missing file, malformed JSON/manifest, or configuration error
+  20 - Cryptographic signature, hash, SHA256SUMS, or JSON Schema verification failure
+  30 - Security boundary violation or unexpected runtime error
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +25,30 @@ from vata_sentinel.reporting import (
     load_public_keys,
     render_markdown_summary,
     validate_report_schema,
+    verify_case_bundle,
     verify_signed_report,
+    write_case_bundle,
 )
-from vata_sentinel.security import TargetAuthorizationPolicy
+from vata_sentinel.resources import ResourceUnavailableError, find_demo_dir
+from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
+
+EXIT_OK = 0
+EXIT_USAGE = 2
+EXIT_VERDICT_ABSTAINED = 4
+EXIT_VERDICT_CONTRADICTED = 5
+EXIT_INVALID_INPUT = 10
+EXIT_VERIFICATION_FAILED = 20
+EXIT_RUNTIME_ERROR = 30
+
+
+class ManifestValidationError(ValueError):
+    """Raised when an incident manifest or CLI configuration input is invalid."""
+
+
+def _emit_cli_error(code: int, message: str) -> int:
+    payload = {"ok": False, "exit_code": code, "error": sanitize_sensitive_text(message)}
+    print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
+    return code
 
 
 def _load_manifest_and_run(
@@ -28,12 +60,27 @@ def _load_manifest_and_run(
     key_id: str | None,
     output_json: Path | None,
     output_md: Path | None,
+    case_dir: Path | None,
     max_steps: int,
     max_tool_calls: int,
     max_tokens: int,
     max_wall_seconds: float,
 ) -> dict[str, Any]:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not manifest_path.is_file():
+        raise ManifestValidationError(f"Incident manifest not found: {manifest_path}")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ManifestValidationError(f"Malformed JSON in manifest {manifest_path}: {exc}") from exc
+
+    if not isinstance(manifest, dict):
+        raise ManifestValidationError("Incident manifest root must be a JSON object.")
+    if not manifest.get("incident_id") or not isinstance(manifest.get("incident_id"), str):
+        raise ManifestValidationError("Incident manifest requires a non-empty string 'incident_id'.")
+    raw_claims = manifest.get("claims")
+    if not isinstance(raw_claims, list) or not raw_claims:
+        raise ManifestValidationError("Incident manifest requires a non-empty list 'claims'.")
+
     base_dir = manifest_path.parent.resolve()
 
     def _resolve_rel(p: str) -> str:
@@ -41,6 +88,8 @@ def _load_manifest_and_run(
         return str(path if path.is_absolute() else (base_dir / path).resolve())
 
     scope = manifest.get("authorization_scope") or {}
+    if not isinstance(scope, dict):
+        raise ManifestValidationError("'authorization_scope' must be a JSON object.")
     roots = [_resolve_rel(r) for r in (scope.get("allowed_artifact_roots") or [str(base_dir)])]
     policy = TargetAuthorizationPolicy(
         allowed_targets=tuple(scope.get("allowed_targets") or []),
@@ -54,6 +103,8 @@ def _load_manifest_and_run(
     )
 
     raw_artifacts = manifest.get("artifacts") or {}
+    if not isinstance(raw_artifacts, dict):
+        raise ManifestValidationError("'artifacts' must be a JSON object.")
     artifacts: dict[str, Any] = {}
     if raw_artifacts.get("authscan_keys_path"):
         artifacts["authscan_keys_path"] = _resolve_rel(raw_artifacts["authscan_keys_path"])
@@ -62,27 +113,52 @@ def _load_manifest_and_run(
     if raw_artifacts.get("traffic_logs"):
         artifacts["traffic_logs"] = [_resolve_rel(p) for p in raw_artifacts["traffic_logs"]]
     if raw_artifacts.get("canaries"):
-        artifacts["canaries"] = [
-            {
-                **c,
-                "token_path": _resolve_rel(c["token_path"]),
-                "pub_key_path": _resolve_rel(c["pub_key_path"]),
-            }
-            for c in raw_artifacts["canaries"]
-        ]
+        canary_list: list[dict[str, Any]] = []
+        for c in raw_artifacts["canaries"]:
+            if not isinstance(c, dict) or not c.get("token_path") or not c.get("pub_key_path"):
+                raise ManifestValidationError(
+                    "Each entry in artifacts.canaries requires 'token_path' and 'pub_key_path'."
+                )
+            canary_list.append(
+                {
+                    **c,
+                    "token_path": _resolve_rel(c["token_path"]),
+                    "pub_key_path": _resolve_rel(c["pub_key_path"]),
+                }
+            )
+        artifacts["canaries"] = canary_list
+    if raw_artifacts.get("d1_telemetry"):
+        d1_list: list[dict[str, Any]] = []
+        for item in raw_artifacts["d1_telemetry"]:
+            if not isinstance(item, dict) or not item.get("requests_path") or not item.get("canary_hits_path"):
+                raise ManifestValidationError(
+                    "Each entry in artifacts.d1_telemetry requires 'requests_path' and 'canary_hits_path'."
+                )
+            resolved_item = dict(item)
+            resolved_item["requests_path"] = _resolve_rel(item["requests_path"])
+            resolved_item["canary_hits_path"] = _resolve_rel(item["canary_hits_path"])
+            if item.get("issuing_path_manifest_path"):
+                resolved_item["issuing_path_manifest_path"] = _resolve_rel(item["issuing_path_manifest_path"])
+            if item.get("verify_pubkey_pem_path"):
+                resolved_item["verify_pubkey_pem_path"] = _resolve_rel(item["verify_pubkey_pem_path"])
+            d1_list.append(resolved_item)
+        artifacts["d1_telemetry"] = d1_list
     if raw_artifacts.get("live_targets"):
         artifacts["live_targets"] = list(raw_artifacts["live_targets"])
 
-    claims = [
-        InvestigationClaim(
-            claim_id=c["claim_id"],
-            claim=c["claim"],
-            claim_type=c["claim_type"],
-            expected_artifact=c.get("expected_artifact"),
-            parameters=c.get("parameters") or {},
-        )
-        for c in manifest["claims"]
-    ]
+    try:
+        claims = [
+            InvestigationClaim(
+                claim_id=c["claim_id"],
+                claim=c["claim"],
+                claim_type=c["claim_type"],
+                expected_artifact=c.get("expected_artifact"),
+                parameters=c.get("parameters") or {},
+            )
+            for c in raw_claims
+        ]
+    except (KeyError, TypeError) as exc:
+        raise ManifestValidationError(f"Malformed claim entry in manifest: {exc}") from exc
 
     if provider_name == "grok":
         provider = GrokLLMProvider(model=model)
@@ -92,19 +168,26 @@ def _load_manifest_and_run(
     priv_b64: str | None = None
     eff_key_id = key_id
     if private_key_path:
+        if not private_key_path.is_file():
+            raise ManifestValidationError(f"Signing private key file not found: {private_key_path}")
         priv_b64 = private_key_path.read_text(encoding="utf-8").strip()
         if not eff_key_id:
             eff_key_id = "vata-sentinel-operator-1"
 
-    orchestrator = InvestigationOrchestrator(
-        llm_provider=provider,
-        policy=policy,
-        budget=InvestigationBudget(
+    try:
+        budget = InvestigationBudget(
             max_steps=max_steps,
             max_tool_calls=max_tool_calls,
             max_tokens=max_tokens,
             max_wall_seconds=max_wall_seconds,
-        ),
+        )
+    except ValueError as exc:
+        raise ManifestValidationError(f"Invalid execution budget: {exc}") from exc
+
+    orchestrator = InvestigationOrchestrator(
+        llm_provider=provider,
+        policy=policy,
+        budget=budget,
     )
     result = orchestrator.run(
         InvestigationBrief(
@@ -123,18 +206,88 @@ def _load_manifest_and_run(
     if output_md:
         output_md.parent.mkdir(parents=True, exist_ok=True)
         output_md.write_text(render_markdown_summary(result.report), encoding="utf-8")
+    if case_dir:
+        write_case_bundle(result.report, case_dir)
     return result.report
 
 
 def _find_demo_dir() -> Path:
-    candidates = [
-        Path(__file__).resolve().parents[2] / "examples" / "synthetic_incident",
-        Path.cwd() / "examples" / "synthetic_incident",
-    ]
-    for p in candidates:
-        if (p / "incident_manifest.json").is_file():
-            return p
-    return candidates[0]
+    """Locate the bundled synthetic incident dataset from installed package data."""
+    return find_demo_dir()
+
+
+def _strict_verdict_exit_code(report: dict[str, Any]) -> int:
+    verdicts = {f.get("verdict") for f in report.get("qualified_findings", [])}
+    if "CONTRADICTED" in verdicts:
+        return EXIT_VERDICT_CONTRADICTED
+    if "NOT_ESTABLISHED" in verdicts:
+        return EXIT_VERDICT_ABSTAINED
+    return EXIT_OK
+
+
+class _InputError(ValueError):
+    """CLI input problem (missing file, malformed JSON) -> exit 10."""
+
+
+def _read_json_object(path: Path, label: str) -> dict[str, Any]:
+    if not path.is_file():
+        raise _InputError(f"{label} not found: {path}")
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise _InputError(f"{label} unreadable: {path}: {exc}") from exc
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise _InputError(f"Malformed JSON in {label} {path}: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise _InputError(f"{label} root must be a JSON object: {path}")
+    return obj
+
+
+def _run_verify(
+    *,
+    report_path: Path | None,
+    case_dir: Path | None,
+    pub_path: Path,
+    schema_path: Path | None,
+) -> int:
+    # 1. Required schema resource (packaged, or explicit --schema) must be present and well-formed.
+    try:
+        validate_report_schema({}, schema_path=schema_path)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Report schema unavailable or malformed: {exc}")
+
+    # 2. Trusted public key input.
+    if not pub_path.is_file():
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {pub_path}")
+    try:
+        pub_keys = load_public_keys(pub_path)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {pub_path}: {exc}")
+
+    if case_dir is not None:
+        if not case_dir.is_dir():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Case bundle directory not found: {case_dir}")
+        res = verify_case_bundle(case_dir, pub_keys, schema_path=schema_path)
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return EXIT_OK if res["valid"] else EXIT_VERIFICATION_FAILED
+
+    if report_path is None:
+        return _emit_cli_error(EXIT_INVALID_INPUT, "Provide either a report JSON path or --case-dir.")
+
+    try:
+        report = _read_json_object(report_path, "Report file")
+    except _InputError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+
+    try:
+        schema_errs = validate_report_schema(report, schema_path=schema_path)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Report schema unavailable or malformed: {exc}")
+    res = verify_signed_report(report, pub_keys, schema_errors=schema_errs)
+    print(json.dumps(res.to_dict(), indent=2, sort_keys=True))
+    return EXIT_OK if res.valid else EXIT_VERIFICATION_FAILED
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument("--key-id", default=None, help="Signer key_id for operator_signature.")
     inv.add_argument("--out-json", type=Path, default=None, help="Write signed JSON report to this path.")
     inv.add_argument("--out-md", type=Path, default=None, help="Write Markdown summary to this path.")
+    inv.add_argument("--case-dir", type=Path, default=None, help="Write reproducible case bundle (JSON, MD, SHA256SUMS.txt).")
+    inv.add_argument("--strict-exit-codes", action="store_true", help="Exit 4 on NOT_ESTABLISHED or 5 on CONTRADICTED.")
     inv.add_argument("--max-steps", type=int, default=12)
     inv.add_argument("--max-tool-calls", type=int, default=16)
     inv.add_argument("--max-tokens", type=int, default=16000)
@@ -160,77 +315,150 @@ def main(argv: list[str] | None = None) -> int:
     dm = sub.add_parser("demo", help="Run the bundled synthetic MCP security incident demo.")
     dm.add_argument("--provider", choices=["deterministic", "grok"], default="deterministic")
     dm.add_argument("--out-dir", type=Path, default=Path("demo_output"), help="Directory for generated report artifacts.")
+    dm.add_argument("--case-dir", type=Path, default=None, help="Also write the demo result as a reproducible case bundle (JSON, MD, SHA256SUMS.txt).")
 
     vr = sub.add_parser("verify-report", help="Fail-closed schema, hash, and Ed25519 signature verification.")
     vr.add_argument("report", type=Path, help="Path to signed investigation report JSON.")
     vr.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
     vr.add_argument("--schema", type=Path, default=None, help="Optional path to investigation_report.schema.json.")
 
+    vf = sub.add_parser("verify", help="Verify a signed report JSON or reproducible --case-dir bundle.")
+    vf.add_argument("report", type=Path, nargs="?", default=None, help="Path to signed investigation report JSON.")
+    vf.add_argument("--case-dir", type=Path, default=None, help="Path to case bundle directory containing SHA256SUMS.txt.")
+    vf.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+    vf.add_argument("--schema", type=Path, default=None, help="Optional path to investigation_report.schema.json.")
+
+    gate = sub.add_parser("gate-action", help="Fail-closed pre-action evidence applicability gate.")
+    gate.add_argument("alert", type=Path, help="Trusted incident scope JSON.")
+    gate.add_argument("review", type=Path, help="Independently signed decision-review JSON.")
+    gate.add_argument("--pub", type=Path, required=True, help="Pinned reviewer public key JSON.")
+    gate.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
+
     args = ap.parse_args(argv)
 
+    if args.cmd == "gate-action":
+        from vata_sentinel.applicability import evaluate_action, read_gate_json
+
+        try:
+            alert = read_gate_json(args.alert)
+            review = read_gate_json(args.review)
+            # A single read of the configured pinned keyring, never an embedded key.
+            keys = read_gate_json(args.pub)
+            if not keys or not all(isinstance(v, str) and v for v in keys.values()):
+                raise ValueError("Expected reviewer key_id to raw public key map")
+        except (OSError, ValueError, TypeError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid gate input or reviewer key file.")
+        result = evaluate_action(alert, review, args.decision, keys)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return {
+            "ALLOW": EXIT_OK,
+            "REVIEW_REQUIRED": EXIT_VERDICT_ABSTAINED,
+            "INVALID_INPUT": EXIT_INVALID_INPUT,
+            "VERIFICATION_FAILED": EXIT_VERIFICATION_FAILED,
+        }[result["status"]]
+
+
     if args.cmd == "investigate":
-        report = _load_manifest_and_run(
-            args.manifest,
-            provider_name=args.provider,
-            model=args.model,
-            private_key_path=args.sign_key,
-            key_id=args.key_id,
-            output_json=args.out_json,
-            output_md=args.out_md,
-            max_steps=args.max_steps,
-            max_tool_calls=args.max_tool_calls,
-            max_tokens=args.max_tokens,
-            max_wall_seconds=args.max_wall_seconds,
-        )
+        try:
+            report = _load_manifest_and_run(
+                args.manifest,
+                provider_name=args.provider,
+                model=args.model,
+                private_key_path=args.sign_key,
+                key_id=args.key_id,
+                output_json=args.out_json,
+                output_md=args.out_md,
+                case_dir=args.case_dir,
+                max_steps=args.max_steps,
+                max_tool_calls=args.max_tool_calls,
+                max_tokens=args.max_tokens,
+                max_wall_seconds=args.max_wall_seconds,
+            )
+        except ManifestValidationError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+        except ResourceUnavailableError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
+        except SecurityBoundaryError as exc:
+            return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Security boundary error: {exc}")
+        except Exception as exc:
+            return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Investigation failed: {exc}")
         print(json.dumps(report, indent=2, sort_keys=True))
-        return 0
+        return _strict_verdict_exit_code(report) if args.strict_exit_codes else EXIT_OK
 
     if args.cmd == "demo":
-        demo_dir = _find_demo_dir()
-        manifest = demo_dir / "incident_manifest.json"
-        priv_key = demo_dir / "keys" / "operator.key"
-        pub_key = demo_dir / "keys" / "operator.pub.json"
-        out_dir: Path = args.out_dir
-        out_json = out_dir / "signed_investigation_report.json"
-        out_md = out_dir / "investigation_summary.md"
+        try:
+            demo_dir = _find_demo_dir()
+            manifest = demo_dir / "incident_manifest.json"
+            priv_key = demo_dir / "keys" / "operator.key"
+            pub_key = demo_dir / "keys" / "operator.pub.json"
+            for required in (manifest, priv_key, pub_key):
+                if not required.is_file():
+                    raise ResourceUnavailableError(f"Bundled demo resource missing: {required.name}")
+            out_dir = Path(args.case_dir) if args.case_dir is not None and args.out_dir == Path("demo_output") else Path(args.out_dir)
+            out_json = out_dir / "signed_investigation_report.json"
+            out_md = out_dir / "investigation_summary.md"
 
-        report = _load_manifest_and_run(
-            manifest,
-            provider_name=args.provider,
-            model=None,
-            private_key_path=priv_key,
-            key_id="vata-demo-operator-1",
-            output_json=out_json,
-            output_md=out_md,
-            max_steps=16,
-            max_tool_calls=20,
-            max_tokens=16000,
-            max_wall_seconds=120.0,
-        )
-        schema_errs = validate_report_schema(report)
-        ver = verify_signed_report(report, load_public_keys(pub_key), schema_errors=schema_errs)
+            report = _load_manifest_and_run(
+                manifest,
+                provider_name=args.provider,
+                model=None,
+                private_key_path=priv_key,
+                key_id="vata-demo-operator-1",
+                output_json=out_json,
+                output_md=out_md,
+                case_dir=args.case_dir,
+                max_steps=16,
+                max_tool_calls=20,
+                max_tokens=16000,
+                max_wall_seconds=120.0,
+            )
+            schema_errs = validate_report_schema(report)
+            ver = verify_signed_report(report, load_public_keys(pub_key), schema_errors=schema_errs)
+        except ManifestValidationError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+        except ResourceUnavailableError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
+        except Exception as exc:
+            return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Demo failed: {exc}")
 
         print(render_markdown_summary(report))
         print("=== Report Cryptographic Verification ===")
         print(json.dumps(ver.to_dict(), indent=2, sort_keys=True))
         print(f"Saved JSON report: {out_json}")
         print(f"Saved Markdown summary: {out_md}")
-        return 0 if ver.valid else 20
+        if args.case_dir is not None:
+            print(f"Saved case bundle: {args.case_dir}")
+        return EXIT_OK if ver.valid else EXIT_VERIFICATION_FAILED
 
     if args.cmd == "verify-report":
-        try:
-            report = json.loads(args.report.read_text(encoding="utf-8"))
-            pub_keys = load_public_keys(args.pub)
-        except Exception as exc:
-            print(json.dumps({"valid": False, "errors": [str(exc)]}, indent=2))
-            return 20
-        schema_errs = validate_report_schema(report, schema_path=args.schema)
-        res = verify_signed_report(report, pub_keys, schema_errors=schema_errs)
-        print(json.dumps(res.to_dict(), indent=2, sort_keys=True))
-        return 0 if res.valid else 20
+        return _run_verify(
+            report_path=args.report,
+            case_dir=None,
+            pub_path=args.pub,
+            schema_path=args.schema,
+        )
 
-    return 2
+    if args.cmd == "verify":
+        return _run_verify(
+            report_path=args.report,
+            case_dir=args.case_dir,
+            pub_path=args.pub,
+            schema_path=args.schema,
+        )
+
+    return EXIT_USAGE
+
+
+def main_guarded(argv: list[str] | None = None) -> int:
+    try:
+        return main(argv)
+    except ResourceUnavailableError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Required resource unavailable or malformed: {exc}")
+    except KeyboardInterrupt:
+        return _emit_cli_error(EXIT_RUNTIME_ERROR, "Interrupted.")
+    except Exception as exc:  # fail closed with a structured error instead of a traceback
+        return _emit_cli_error(EXIT_RUNTIME_ERROR, f"Unexpected {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_guarded())

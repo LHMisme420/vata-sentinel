@@ -188,6 +188,10 @@ class EvidenceQualificationEngine:
             return self._qualify_traffic_attack(claim, evidence_records)
         if ctype == "canary_verification":
             return self._qualify_canary(claim, evidence_records)
+        if ctype == "automated_config_url_retrieval":
+            return self._qualify_automated_config_url_retrieval(claim, evidence_records)
+        if ctype == "d1_token_cryptographic_validity":
+            return self._qualify_d1_token_cryptographic_validity(claim, evidence_records)
         if ctype == "attribution":
             return self._qualify_attribution(claim, evidence_records)
         return self._qualify_generic(claim, evidence_records)
@@ -412,6 +416,23 @@ class EvidenceQualificationEngine:
                 ),
                 limitations=limitations,
             )
+        if (
+            siu.verification_status == VerificationStatus.FAILED
+            and siu.details.get("effective_verdict") == "SIGNATURE_INVALID"
+        ):
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.CONTRADICTED,
+                evidence_ids=[e.evidence_id for e in relevant],
+                provenance=[e.to_provenance() for e in relevant],
+                reasoning=(
+                    f"Claim that report is authentic/untampered is CONTRADICTED by authoritative "
+                    f"mcp_authscan.verify ({siu.evidence_id}): authenticity="
+                    f"{siu.details.get('authscan_authenticity')}, integrity={siu.details.get('integrity_status')}."
+                ),
+                limitations=limitations,
+            )
         if siu.verification_status == VerificationStatus.VERIFIED:
             return QualifiedFinding(
                 claim_id=claim.claim_id,
@@ -613,4 +634,240 @@ class EvidenceQualificationEngine:
             provenance=[e.to_provenance() for e in relevant],
             reasoning="No verified evidence establishes or contradicts this claim.",
             limitations=["Insufficient verified evidence."],
+        )
+
+    def _qualify_automated_config_url_retrieval(
+        self,
+        claim: InvestigationClaim,
+        evidence_records: list[EvidenceRecord],
+    ) -> QualifiedFinding:
+        relevant, ambig_notes = self._select_for_claim(
+            claim,
+            [e for e in evidence_records if e.kind == "siu_d1_provenance_analysis"],
+            evidence_records,
+        )
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
+        if not relevant:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
+                evidence_ids=[],
+                provenance=[],
+                reasoning="No MCP-SIU D1 provenance analysis evidence was collected.",
+                limitations=["Missing D1 provenance enrichment telemetry; safe abstention preserved."],
+            )
+        rec = relevant[0]
+        if rec.verification_status != VerificationStatus.VERIFIED:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"D1 provenance analysis ({rec.evidence_id}) did not reach VERIFIED status "
+                    f"({rec.verification_status.value}); preserving safe abstention."
+                ),
+                limitations=list(rec.limitations) or ["D1 provenance pipeline failed or incomplete."],
+            )
+
+        # Safety invariant: AUTOMATED_CONFIG_URL_RETRIEVAL NEVER establishes instruction-following or compromise.
+        if claim.parameters.get("assert_instruction_following"):
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"D1 provenance analysis ({rec.evidence_id}) evaluates automated config-URL retrieval only; "
+                    "instruction_following is explicitly NOT_ESTABLISHED and cannot be upgraded to compromise."
+                ),
+                limitations=sorted(
+                    set(rec.limitations)
+                    | {"AUTOMATED_CONFIG_URL_RETRIEVAL does not establish instruction-following or full compromise."}
+                ),
+            )
+
+        details = rec.details or {}
+        gate = details.get("pipeline_verdict_gate") or {}
+        cov = details.get("coverage_summary") or {}
+        trust = details.get("trust_boundary") or {}
+        alerts = details.get("coverage_alerts") or []
+        approved = list(gate.get("approved_findings") or [])
+        gated_count = int(gate.get("gated_finding_count") or 0)
+        total_hits = int(cov.get("total_canary_hits") or 0)
+        resolved = int(cov.get("resolved") or 0)
+        unresolved = int(cov.get("unresolved") or 0)
+        status_counts = cov.get("status_counts") or {}
+        det_verdict = details.get("detection_verdict")
+
+        target_client = claim.parameters.get("client")
+        target_hit_id = claim.parameters.get("canary_hit_id")
+        if target_client:
+            tc = str(target_client).lower()
+            approved = [
+                f for f in approved
+                if str(f.get("client") or "").lower().startswith(tc)
+            ]
+        if target_hit_id is not None:
+            approved = [
+                f for f in approved
+                if f.get("canary_hit_id") == target_hit_id
+            ]
+
+        require_crypto = bool(claim.parameters.get("require_crypto_verification"))
+        if require_crypto:
+            approved = [
+                f for f in approved
+                if f.get("token_assurance") == "CRYPTOGRAPHICALLY_VERIFIED"
+            ]
+
+        if approved:
+            assurances = sorted({str(f.get("token_assurance") or "UNKNOWN") for f in approved})
+            epochs = sorted({str(f.get("manifest_epoch_id")) for f in approved if f.get("manifest_epoch_id")})
+            lims = list(rec.limitations)
+            if "WORKER_ATTESTED" in assurances:
+                lims.append(
+                    "Token provenance is WORKER_ATTESTED (Cloudflare Worker/D1 valid=1) without independent Ed25519 verification."
+                )
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.SUPPORTED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"Verified D1 provenance pipeline ({rec.evidence_id}) confirmed "
+                    f"{len(approved)} gated AUTOMATED_CONFIG_URL_RETRIEVAL finding(s) "
+                    f"(coverage={resolved}/{total_hits}, token_assurance={assurances}, "
+                    f"manifest_epochs={epochs or ['unversioned']}, instruction_following=NOT_ESTABLISHED)."
+                ),
+                limitations=sorted(set(lims)),
+            )
+
+        # Clean non-canary comparison traffic (analyzed sessions > 0, 0 canary hits, 0 abstained, 0 gated).
+        det_summary = details.get("detection_summary") or {}
+        total_sessions = int(det_summary.get("total_sessions") or 0)
+        abstained_sessions = int(det_summary.get("abstained_sessions") or 0)
+        if (
+            total_hits == 0
+            and gated_count == 0
+            and det_verdict in ("ANALYZED", "NOT_OBSERVED", "CLEAN")
+            and total_sessions > 0
+            and abstained_sessions == 0
+        ):
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.CONTRADICTED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"Verified D1 provenance pipeline ({rec.evidence_id}) observed 0 canary hits and "
+                    "detection_verdict=NOT_OBSERVED (no automated config-URL retrieval observed)."
+                ),
+                limitations=list(rec.limitations),
+            )
+
+        # Incomplete, stale, ambiguous, tampered, or gated provenance -> safe abstention!
+        alert_codes = [a.get("code") for a in alerts]
+        return QualifiedFinding(
+            claim_id=claim.claim_id,
+            claim=claim.claim,
+            verdict=ClaimVerdict.NOT_ESTABLISHED,
+            evidence_ids=[rec.evidence_id],
+            provenance=[rec.to_provenance()],
+            reasoning=(
+                f"D1 provenance pipeline ({rec.evidence_id}) safely abstained: "
+                f"approved_findings=0, gated_findings={gated_count}, coverage={resolved}/{total_hits}, "
+                f"unresolved={unresolved}, status_counts={status_counts}, "
+                f"detection_verdict={det_verdict}, alerts={alert_codes}, "
+                f"offline_signature_verified={trust.get('offline_signature_verified')}."
+            ),
+            limitations=sorted(
+                set(rec.limitations)
+                | {"Safe abstention preserved due to incomplete, stale, ambiguous, gated, or unverified provenance."}
+            ),
+        )
+
+    def _qualify_d1_token_cryptographic_validity(
+        self,
+        claim: InvestigationClaim,
+        evidence_records: list[EvidenceRecord],
+    ) -> QualifiedFinding:
+        relevant, ambig_notes = self._select_for_claim(
+            claim,
+            [e for e in evidence_records if e.kind == "siu_d1_provenance_analysis"],
+            evidence_records,
+        )
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
+        if not relevant:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
+                evidence_ids=[],
+                provenance=[],
+                reasoning="No D1 provenance analysis evidence was collected.",
+                limitations=["Missing D1 provenance telemetry."],
+            )
+        rec = relevant[0]
+        if rec.verification_status != VerificationStatus.VERIFIED:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.NOT_ESTABLISHED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=f"D1 provenance analysis ({rec.evidence_id}) failed ({rec.verification_status.value}).",
+                limitations=list(rec.limitations),
+            )
+        details = rec.details or {}
+        trust = details.get("trust_boundary") or {}
+        assurance_counts = trust.get("assurance_counts") or {}
+        sig_fail_count = int(details.get("signature_failure_count") or 0)
+        if sig_fail_count > 0 or int(assurance_counts.get("VERIFICATION_FAILED") or 0) > 0:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.CONTRADICTED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"Independent Ed25519 token verification in ({rec.evidence_id}) FAILED "
+                    f"(signature_failure_count={sig_fail_count}, assurance_counts={assurance_counts})."
+                ),
+                limitations=list(rec.limitations),
+            )
+        if trust.get("offline_signature_verified") and int(assurance_counts.get("CRYPTOGRAPHICALLY_VERIFIED") or 0) > 0:
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=ClaimVerdict.SUPPORTED,
+                evidence_ids=[rec.evidence_id],
+                provenance=[rec.to_provenance()],
+                reasoning=(
+                    f"D1 token signatures in ({rec.evidence_id}) were CRYPTOGRAPHICALLY_VERIFIED "
+                    f"offline against authorized Ed25519 public key(s) ({trust.get('verification_keys_configured')})."
+                ),
+                limitations=list(rec.limitations),
+            )
+        return QualifiedFinding(
+            claim_id=claim.claim_id,
+            claim=claim.claim,
+            verdict=ClaimVerdict.NOT_ESTABLISHED,
+            evidence_ids=[rec.evidence_id],
+            provenance=[rec.to_provenance()],
+            reasoning=(
+                f"D1 tokens in ({rec.evidence_id}) were NOT independently cryptographically verified "
+                f"(assurance_counts={assurance_counts}); lower-assurance WORKER_ATTESTED boundary preserved."
+            ),
+            limitations=sorted(
+                set(rec.limitations)
+                | {"Independent Ed25519 verification key or raw token signature was unavailable."}
+            ),
         )

@@ -79,7 +79,7 @@ The reproduction script does **not** re-run the live Grok investigation; reprodu
 
 - The live Grok run used the bundled **synthetic** incident dataset, not a live remote MCP server, and was performed once.
 - The signed report does not persist the model's per-turn messages, tool-call IDs, tool arguments, or reasoning text; the transcript reconstructs the tool inventory from evidence items and states which turn details were observed at run time.
-- mcp-siu 0.27.0 delegates verification to mcp_authscan.verify (mcp-authscan >= 1.1.61). The local mcp-authscan is 1.1.20, so the mcp-siu CLI returned INDETERMINATE and VATA Sentinel supplemented it with fail-closed local Ed25519/structural checks. This is recorded as a limitation in the reports.
+- The mcp-siu build used for that validation (RC-era 0.27.0, implementation unchanged in 0.28.0) delegates verification to mcp_authscan.verify (mcp-authscan >= 1.1.61). The local mcp-authscan is 1.1.20, so the mcp-siu CLI returned INDETERMINATE and VATA Sentinel supplemented it with fail-closed local Ed25519/structural checks. This is recorded as a limitation in the reports.
 - The signing keypair is a synthetic demo-only key. The demo private key is committed in the repository for reproducibility (examples/synthetic_incident/keys/operator.key), so signatures prove integrity relative to that demo key, not the identity of a real operator. Only the public key is included in validation/ and the release assets.
 - Evidence artifact paths inside the signed report are absolute paths from the development machine (/workspace/vata-sentinel/...); they are provenance labels and are not needed for signature verification.
 - Independent third-party reproduction has not yet been performed.
