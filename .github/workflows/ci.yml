@@ -26,14 +26,10 @@ jobs:
       - name: Install VATA Sentinel and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Install MCP-SIU (read-only verification tools)
-        run: |
-          pip install --no-deps "git+https://github.com/LHMisme420/mcp-siu.git@a00d3cd"
+          pip install -e ".[dev,platform]"
 
       - name: Run full test suite
-        run: pytest -v
+        run: pytest -v -rs
 
       - name: Run deterministic competition demo
         run: python scripts/run_demo.py
