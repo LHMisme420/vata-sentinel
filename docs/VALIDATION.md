@@ -1,4 +1,6 @@
-# VATA Sentinel — Technical Validation (v0.1.0)
+# VATA Sentinel — Historical Technical Validation (v0.1.0)
+
+> Archived validation record: the test counts, tool versions, signed artifacts and limitations below refer to the v0.1.0 validation package. They are retained for reproducibility. For the current v0.3.0 decision gate, see [the operational pilot guide](PILOT.md), [the published release](https://github.com/LHMisme420/vata-sentinel/releases/tag/v0.3.0), and [the release-tagged gate tests](https://github.com/LHMisme420/vata-sentinel/blob/v0.3.0/tests/test_applicability.py). The existing v0.3.0 release workflow completed successfully on `fe76b7052432f009625261c83a320617cc760386`; this does not constitute independent operational validation. No additional experiments are claimed here.
 
 This document describes what VATA Sentinel does, how it is secured, and what evidence supports each claim. It accompanies the validation package in [validation/](../validation/) and release v0.1.0.
 
