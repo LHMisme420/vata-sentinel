@@ -3,7 +3,7 @@
 Documented Exit Codes:
   0  - Success (investigation completed / cryptographic verification passed)
   2  - CLI usage or argument error (argparse)
-  4  - Strict verdict gate: one or more claims NOT_ESTABLISHED (only with --strict-exit-codes)
+  4  - Action gate requires review, or strict verdict gate: claims NOT_ESTABLISHED
   5  - Strict verdict gate: one or more claims CONTRADICTED (only with --strict-exit-codes)
   10 - Invalid input, missing file, malformed JSON/manifest, or configuration error
   20 - Cryptographic signature, hash, SHA256SUMS, or JSON Schema verification failure
@@ -328,7 +328,35 @@ def main(argv: list[str] | None = None) -> int:
     vf.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
     vf.add_argument("--schema", type=Path, default=None, help="Optional path to investigation_report.schema.json.")
 
+    gate = sub.add_parser("gate-action", help="Fail-closed pre-action evidence applicability gate.")
+    gate.add_argument("alert", type=Path, help="Trusted incident scope JSON.")
+    gate.add_argument("review", type=Path, help="Independently signed decision-review JSON.")
+    gate.add_argument("--pub", type=Path, required=True, help="Pinned reviewer public key JSON.")
+    gate.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "gate-action":
+        from vata_sentinel.applicability import evaluate_action, read_gate_json
+
+        try:
+            alert = read_gate_json(args.alert)
+            review = read_gate_json(args.review)
+            # A single read of the configured pinned keyring, never an embedded key.
+            keys = read_gate_json(args.pub)
+            if not keys or not all(isinstance(v, str) and v for v in keys.values()):
+                raise ValueError("Expected reviewer key_id to raw public key map")
+        except (OSError, ValueError, TypeError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid gate input or reviewer key file.")
+        result = evaluate_action(alert, review, args.decision, keys)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return {
+            "ALLOW": EXIT_OK,
+            "REVIEW_REQUIRED": EXIT_VERDICT_ABSTAINED,
+            "INVALID_INPUT": EXIT_INVALID_INPUT,
+            "VERIFICATION_FAILED": EXIT_VERIFICATION_FAILED,
+        }[result["status"]]
+
 
     if args.cmd == "investigate":
         try:
