@@ -101,3 +101,78 @@ The keypair under `examples/synthetic_incident/keys/` is a **demo-only determini
 - `examples/synthetic_incident/keys/honeypot.pub.json` — DEMO-ONLY honeypot/canary public key.
 
 All three are synthetic test keys used only for reproducible offline demo verification. They must never be used in production. See [SECURITY.md](SECURITY.md).
+
+## Deterministic evidence applicability gate
+
+Use this **pre-action policy check** after a model proposes CLOSE or CONTAIN and
+before an automation executes the proposed action. It does not execute actions,
+change existing investigation verdicts, or grant permissions by itself.
+
+```bash
+vata-sentinel gate-action alert.json signed-review.json --pub reviewer-keys.json --decision CLOSE
+```
+
+The alert must come from a trusted incident source, not the model. Its exact
+schema is shown below (illustrative historical timestamps; use current records).
+Identifiers are opaque, canonical, case-sensitive values; there are no wildcards.
+
+```json
+{
+  "event_id": "incident-42",
+  "host": "asset-a",
+  "tenant": "tenant-a",
+  "action": "deployment-7",
+  "window_start": "2026-12-23T08:00:00Z",
+  "window_end": "2026-12-23T08:05:00Z"
+}
+```
+
+The independent reviewer supplies a structured review with these fields, signed
+using Sentinel's existing `vata_sentinel.reporting.signing.sign_report` helper.
+For example, the **unsigned payload** is:
+
+```json
+{
+  "schema": "vata-decision-review-v1",
+  "review_id": "review-42",
+  "scope": {
+    "event_id": "incident-42",
+    "host": "asset-a",
+    "tenant": "tenant-a",
+    "action": "deployment-7",
+    "window_start": "2026-12-23T08:00:00Z",
+    "window_end": "2026-12-23T08:10:00Z"
+  },
+  "conclusion": "AUTHORIZED",
+  "issued_at": "2026-12-23T08:06:00Z",
+  "valid_until": "2026-12-23T09:00:00Z"
+}
+```
+
+The authorized reviewer signs with a privately held raw Ed25519 key
+(`sign_report(payload, private_key_b64, key_id)`); the resulting JSON includes
+`report_sha256` and `operator_signature`. Configure the separate trusted
+keyring as a JSON map from key ID to raw base64url Ed25519 public key.
+Never grant the LLM access to reviewer private keys or control over the keyring,
+alert scope, clock, or policy gate. Do not use the bundled demo key in production.
+
+Only exit **0** and a receipt with `allowed: true` permit proceeding to the
+caller's own authorization and execution controls. The caller must check the
+receipt against the same immutable alert, review and proposed decision, run the
+gate immediately before acting, and enforce any revocation and replay policy.
+Exit 4 requires review; 10 is invalid input; 20 is review verification failure.
+Every other exit, missing receipt, or runtime failure must block automation.
+The related Python API is `vata_sentinel.applicability.evaluate_action`.
+
+The gate requires a valid signature from a pinned reviewer, a current review,
+exact event/host/tenant/action binding, coverage of the full incident time
+window and a conclusion supporting the requested decision. Confidence scores
+and free-text rationales cannot override these requirements. INVESTIGATE never
+grants consequential-action permission.
+
+The gate checks applicability of the supplied attestation, not factual truth
+or whether a reviewer was correct. It handles one incident and one review, not
+conflicting reviews, inventory aliases, revocation, action-specific permissions
+or all possible evidence misbinding. The EXP-007 retrospective replay motivated
+this control; it does not establish production effectiveness. Existing
+investigation behavior and report verification remain unchanged.
