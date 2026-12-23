@@ -2,6 +2,12 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.3.1] — 2026-12-23
+
+### Changed
+- Raised the minimum `mcp-siu` version from `>=0.28.0` to `>=0.28.1` in the `platform` extra, the verifier provenance gate, and the test skip conditions. `mcp-siu 0.28.0` contains the `config_url.py` detector blocked in the Dec 21 release review, which trusted client-supplied `x-operator` / `x-lab-run` headers to exclude sessions; `mcp-siu 0.28.1` contains the detector hardening. With the raised floor, Sentinel does not run the `0.28.0` detector.
+- No other change to Sentinel behavior.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added
