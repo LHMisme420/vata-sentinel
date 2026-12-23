@@ -1,19 +1,21 @@
 # VATA Sentinel — Operator Installation & Quick-Start Guide
 
+For supervised real-world evaluation, start with the [v0.3.0 operational pilot guide](PILOT.md). This guide also covers the broader investigation and verification workflows.
+
 ## 1. Prerequisites
 - Python `>= 3.11` (validated on Python `3.13.5`)
 - `mcp-siu >= 0.28.0` (released as `0.28.0` from hardening commit `8874a20304d9202b5eaa89922e7d895e7b035cc6`; the PyPI `mcp-siu 0.27.0` build predates the D1 provenance hardening and does not satisfy this requirement)
 - `mcp-authscan >= 1.1.61` (runtime dependency of `mcp-siu`)
-- `vata-sentinel >= 0.2.0`
+- `vata-sentinel == 0.3.0` for the current pilot; use the published release wheel and verify its checksum. MCP integrations are optional for standalone gate-only evaluation.
 
 ## 2. Installation (Local / Offline Wheel or Editable)
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install vata-sentinel-0.2.0-py3-none-any.whl mcp_siu-0.28.0-py3-none-any.whl
+python -m pip install ./vata_sentinel-0.3.0-py3-none-any.whl
 ```
-Install the platform integrations into the same environment as Sentinel, for example `pip install "vata-sentinel[platform]"` (`mcp-siu>=0.28.0`, `mcp-authscan>=1.1.61`). Source checkouts are not used.
+Install the platform integrations into the same environment as Sentinel, for example `pip install "vata-sentinel[platform]==0.3.0"` (`mcp-siu>=0.28.0`, `mcp-authscan>=1.1.61`). Source checkouts are not used.
 
 > **RC3 verifier trust boundary:** mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.28.0`, `mcp-authscan>=1.1.61`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified. The compatibility field `siu_source` is always `installed`, and `compatibility.verifier_provenance` shows the distribution version and resolved module path actually used.
 
@@ -67,6 +69,14 @@ Include a `d1_telemetry` block under `artifacts` in `incident_manifest.json`:
 }
 ```
 
+### E. Deterministic pre-action applicability gate (v0.3.0)
+
+```bash
+vata-sentinel gate-action alert.json signed-review.json --pub reviewer-keys.json --decision CLOSE
+```
+
+Use a trusted incident source and independently signed review with pinned keys. Only exit 0 and `allowed: true` permit proceeding to the caller's separate authorization controls; exit 4 requires review, 10 invalid input, 20 verification failure, and every other exit fails closed. During the pilot, record receipts only; do not execute actions. See [the pilot guide](PILOT.md) for historical replay and the review trust contract.
+
 ## 4. Documented CLI Exit Codes
 
 | Exit Code | Meaning |
@@ -93,4 +103,4 @@ When an incident manifest references real mcp-authscan reports, set `artifacts.a
 
 - **Repository development venv** (`pip install -e ".[dev]"`): installs neither `mcp-authscan` nor `mcp-siu`. At RC3 the result is `44 passed, 41 skipped`: tests that execute real installed mcp-siu skip (including the 11 authoritative-engine tests, whose skip reason is "authoritative mcp_authscan.verify engine (>=1.1.61) and mcp-siu required"), as do RC3 isolation tests that need the installed distributions. A skipped test is not a passed test.
 - **Clean isolated release verification**: install the RC3 wheels (`vata-sentinel` and the RC3 `mcp-siu` 0.27.0 build from `8874a203`) plus `mcp-authscan==1.1.61`, then run the suite from outside the source tree. All tests execute: `85 passed, 0 skipped`. This is the result that establishes RC3 release readiness.
-- The repository CI workflow installs `mcp-siu @ a00d3cd` without `mcp-authscan`, so it does not exercise the authoritative-engine tests either.
+- The current v0.3.0 repository CI workflow installs `.[dev,platform]`, runs pytest, the deterministic demo and signed report verification. The older RC3 counts above are historical, not a new v0.3.0 test receipt. The published v0.3.0 release workflow completed successfully on the tagged commit; no independent pilot has been completed.
