@@ -1,0 +1,75 @@
+name: Publish Sentinel 0.5.0
+
+# One-time release pipeline for the explicitly approved v0.5.0 release.
+# Do not publish from pull requests or modify existing release tags.
+on:
+  push:
+    branches: [release/v0.5.0]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-release-0.5.0
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install supported dependencies
+        run: python -m pip install -e ".[dev,platform]" build twine
+      - name: Verify version and run full suite
+        run: |
+          python -c 'import importlib.metadata as m; assert m.version("vata-sentinel") == "0.5.0"'
+          pytest -v -rs
+          python scripts/run_demo.py
+          vata-sentinel verify-report demo_output/signed_investigation_report.json --pub examples/synthetic_incident/keys/operator.pub.json
+      - name: Build and check distributions
+        run: |
+          python -m build
+          python -m twine check dist/*
+          test -f dist/vata_sentinel-0.5.0-py3-none-any.whl
+          test -f dist/vata_sentinel-0.5.0.tar.gz
+          python -m venv "$RUNNER_TEMP/sentinel-release-venv"
+          "$RUNNER_TEMP/sentinel-release-venv/bin/python" -m pip install dist/vata_sentinel-0.5.0-py3-none-any.whl
+          (cd "$RUNNER_TEMP"; sentinel="$RUNNER_TEMP/sentinel-release-venv/bin/vata-sentinel"; "$sentinel" gate-action --help; "$sentinel" gate-override --help; "$sentinel" init-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" migrate-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" override-metrics "$RUNNER_TEMP/override-smoke.sqlite" --rapid-seconds 3 --burst-count 40 --burst-window-seconds 180; "$sentinel" demo --out-dir "$RUNNER_TEMP/sentinel-demo")
+          (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-0.5.0-dist
+          path: dist/
+          if-no-files-found: error
+  publish-github:
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sentinel-0.5.0-dist
+          path: dist
+      - name: Publish verified artifacts to new GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          if gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.5.0" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create v0.5.0 dist/vata_sentinel-0.5.0-py3-none-any.whl dist/vata_sentinel-0.5.0.tar.gz dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "VATA Sentinel v0.5.0 — Review Behavior Monitoring" \
+            --notes "Adds shadow-mode timing and rolling approval-frequency indicators for eligible signed override grants, with configurable thresholds, preserved single-use protections, and non-destructive ledger migration. Existing v1 ledgers must be explicitly migrated after a secure backup and stopping older workers. Signals do not prove comprehension or alter authorization. Production evidence telemetry and calibration remain required. Includes wheel, source distribution and SHA-256 manifest. See OVERRIDES.md and CHANGELOG.md."
