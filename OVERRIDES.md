@@ -109,3 +109,48 @@ reconciliation and end-user instrumentation are operational responsibilities,
 not automated by the current CLI. Validate false-block rate, invalid
 approvals, and access telemetry coverage in shadow mode before enforcement.
 No production or real SOC validation is claimed.
+
+## Review timing and approval-frequency indicators
+
+The upgraded ledger (schema v2) retains the verified override grant's signed
+`issued_at`, the independent access receipt's `opened_at` when verified,
+and the SHA-256 fingerprint of the pinned approving public key. No private
+keys or evidence contents are stored. For existing schema-v1 ledgers, stop
+older gate workers, preserve a secure consistent backup, and explicitly run:
+
+```bash
+vata-sentinel migrate-override-ledger /trusted/state/overrides.sqlite
+```
+
+Migration adds nullable columns transactionally; spent override IDs and
+prior dispositions are preserved. Missing historical timing is reported
+as unavailable, not reconstructed from ledger evaluation time. Migration
+is idempotent; never replace an existing ledger with a fresh one. Older
+v0.4.0 processes cannot use migrated state.
+
+```bash
+vata-sentinel override-metrics /trusted/state/overrides.sqlite \
+  --rapid-seconds 3 --burst-count 40 --burst-window-seconds 180
+```
+
+Defaults are exploratory pilot thresholds, **not calibrated production
+standards**. The metrics measure time from observed evidence access to
+signed approval, not active reading time. Rapid means strictly under the
+configured seconds. Frequency counts unique eligible signed override
+approvals (including denied exceptions) per approving key within an
+inclusive rolling window of signed approval timestamps. The count of
+approvals at or above the burst threshold reflects the trailing window
+at each approval, not the number of distinct incidents or burst episodes.
+Using key fingerprints prevents aliases of the same key splitting the
+count; one human using multiple keys cannot be resolved without external
+identity mapping. Signed approval time must be accurate and independently
+calibrated; an approver-controlled clock can bias these signals.
+
+These indicators are **shadow-mode review signals only**. They do not
+alter any authorization decision or prove a person rubber-stamped an
+approval. The normal `gate-action` route is not included in this ledger
+and requires separate trusted event instrumentation. Real-world validation
+requires independently complete access and approval logs, human attribution,
+and calibrated clocks. Use flags for review, not automatic discipline or
+denial. No approval without verified evidence access is permitted by the
+existing override gate, regardless of these metrics.
