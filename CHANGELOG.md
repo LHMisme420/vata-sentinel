@@ -2,6 +2,16 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.5.0] — 2026-12-26
+
+### Added
+- Shadow-mode override review behavior metrics: signed evidence-access-to-approval intervals and per-key rolling approval frequency with configurable thresholds. Pilot defaults: under three seconds and 40 approvals in 180 seconds. Missing observations remain unavailable; key aliases are grouped by fingerprint.
+- Explicit transactional `migrate-override-ledger` command upgrades a v1 ledger to v2 while retaining all spent IDs and prior dispositions. Stop older workers and back up existing state before upgrading. Do not reinitialize an existing ledger.
+- Tests for bursts, slower controls, migrated state, missing access, and threshold boundaries.
+
+### Limitations
+- Timing indicators are not proof of human comprehension or misconduct and do not change authorization. Normal non-override approvals require separate trusted instrumentation; real-world telemetry, identity mapping, and clock calibration remain prerequisites. See [operator guidance](OVERRIDES.md).
+
 ## [0.4.0] — 2026-12-26
 
 ### Added
