@@ -4,18 +4,19 @@
 
 VATA Sentinel integrates with the real [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan) and [MCP-SIU](https://github.com/LHMisme420/mcp-siu) toolchains through authorized, read-only adapters, enforces strict prompt-injection and target-scope boundaries, qualifies every claim into `SUPPORTED`, `CONTRADICTED`, or `NOT_ESTABLISHED` with provenance and limitations, and outputs JSON-Schema-validated, Ed25519-signed investigation reports compatible with `mcp-siu-opsign`.
 
-## Operational pilot — VATA Sentinel v0.3.0
+## Operational pilot — VATA Sentinel v0.4.0
 
 **Available for supervised, read-only evaluation; independent operational validation pending.**
 
-VATA separates a model's recommendation from the independent evidence required to qualify that recommendation. The v0.3.0 deterministic gate checks signed incident reviews against trusted event, host, tenant, action, time window and requested decision. It does not execute actions or replace the customer's authorization controls.
+VATA separates a model's recommendation from the independent evidence required to qualify that recommendation. The deterministic gate checks signed incident reviews against trusted event, host, tenant, action, time window and requested decision. It does not execute actions or replace the customer's authorization controls.
 
 - [Operational pilot guide](docs/PILOT.md): inputs, review/key ownership, two-week evaluation, scoring, deliverables and limitations.
-- [Published v0.3.0 release](https://github.com/LHMisme420/vata-sentinel/releases/tag/v0.3.0): wheel, source distribution and checksum manifest.
+- [Release downloads](https://github.com/LHMisme420/vata-sentinel/releases): wheel, source distribution and checksum manifest.
+- [Single-use workflow overrides and evidence-access tracking](OVERRIDES.md): action-bound signed approvals, single-use ledger and independent access receipts.
 - [Gate contract](#deterministic-evidence-applicability-gate) and [regression tests](tests/test_applicability.py).
-- [Historical technical validation](docs/VALIDATION.md): archived v0.1.0 results, not a v0.3.0 production benchmark.
+- [Historical technical validation](docs/VALIDATION.md): archived v0.1.0 results, not a production benchmark.
 
-The existing v0.3.0 release workflow succeeded on the tagged source commit `fe76b7052432f009625261c83a320617cc760386`. The default branch has been synchronized with that release; use the pinned release for reproducible evaluation. No new release is implied by documentation updates.
+Use the pinned release artifacts for reproducible evaluation. The v0.4.0 override path does not bypass the hard decision gate; actual access instrumentation, execution integration and production validation are still required.
 
 For the proposed pilot, run the gate on deidentified historical incident records with independently authorized reviews; no model calls, production writes or customer credentials are required. Operator-supplied synthetic retrospective replay results (94/94 mismatched consequential recommendations blocked; 48/48 matched preserved) motivate this control, not a claim of production efficacy.
 
@@ -34,7 +35,7 @@ For the proposed pilot, run the gate on deidentified historical incident records
 ```bash
 git clone https://github.com/LHMisme420/vata-sentinel.git
 cd vata-sentinel
-git checkout v0.3.0
+git checkout v0.4.0
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
