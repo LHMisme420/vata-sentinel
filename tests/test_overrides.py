@@ -1,5 +1,6 @@
 import copy
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from vata_sentinel.cli import main_guarded
-from vata_sentinel.overrides import initialize_ledger, evaluate_override, override_metrics
+from vata_sentinel.overrides import initialize_ledger, migrate_ledger, evaluate_override, override_metrics
 from vata_sentinel.reporting.signing import (
     canonical_json_bytes, generate_ed25519_keypair, sha256_hex, sign_report,
 )
@@ -133,6 +134,71 @@ class OverrideTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             initialize_ledger(self.ledger)
         self.assertFalse(self.run_gate()["allowed"])
+
+    def record_timed(self, i, approved, interval=2, actor="override", access=True):
+        alert = dict(self.alert, event_id=f"incident-{i}", action=f"operation-{i}")
+        review = self.sign("review", {"schema": "vata-decision-review-v1",
+            "review_id": f"review-{i}", "scope": alert, "conclusion": "AUTHORIZED",
+            "issued_at": self.ts(-6), "valid_until": self.ts(10)})
+        binding = dict(self.bind, override_id=f"test-{i}",
+            alert_sha256=sha256_hex(canonical_json_bytes(alert)), review_sha256=review["report_sha256"])
+        grant = sign_report(dict(self.grant_body, **binding,
+            issued_at=(self.now+timedelta(seconds=approved)).isoformat()),
+            self.private["override"], actor)
+        receipt = self.sign("access", dict(self.access_body, **binding,
+            reviewer_key_id=actor, opened_at=(self.now+timedelta(seconds=approved-interval)).isoformat()))
+        return self.run_gate(alert=alert, review=review, grant=grant, access=receipt if access else None,
+            override_keys={actor: self.keys["override"]["override"]})
+
+    def test_forty_approvals_in_three_minutes(self):
+        # Reversed ingestion order, two aliases for the same pinned key.
+        for i in reversed(range(40)):
+            r = self.record_timed(i, -180+i*4, actor="alias" if i%2 else "override")
+            self.assertTrue(r["allowed"])
+        m = override_metrics(self.ledger)["review_behavior"]
+        self.assertEqual(m["frequency_observed"], 40)
+        self.assertEqual(m["verified_interval_count"], 40)
+        self.assertEqual(m["rapid_approvals"], 40)
+        self.assertEqual(m["reviewers_flagged"], 1)
+        self.assertEqual(len(m["reviewers"]), 1)
+        self.assertEqual(m["reviewers"][0]["peak_approvals_in_window"], 40)
+        self.assertEqual(m["approvals_at_or_above_burst_threshold"], 1)
+
+    def test_slow_approvals_not_flagged(self):
+        for i in range(6):
+            self.assertTrue(self.record_timed(i, -180+i*20, interval=10)["allowed"])
+        m = override_metrics(self.ledger)["review_behavior"]
+        self.assertEqual(m["rapid_approvals"], 0)
+        self.assertEqual(m["reviewers_flagged"], 0)
+
+    def test_boundary_and_missing_access(self):
+        self.assertTrue(self.record_timed(1, -200, interval=3)["allowed"])
+        self.assertFalse(self.record_timed(2, -20, access=False)["allowed"])
+        m = override_metrics(self.ledger, burst_count=2)["review_behavior"]
+        self.assertEqual(m["rapid_approvals"], 0)
+        self.assertEqual(m["interval_unavailable"], 1)
+        self.assertEqual(m["frequency_observed"], 2)
+        self.assertEqual(m["approvals_at_or_above_burst_threshold"], 1)
+
+    def test_old_ledger_migration_retains_replay_and_unknown_timing(self):
+        self.assertTrue(self.run_gate()["allowed"])
+        with sqlite3.connect(self.ledger) as db:
+            for col in ("approver_fingerprint", "approved_us", "opened_us"):
+                db.execute(f"ALTER TABLE approvals DROP COLUMN {col}")
+            db.execute("PRAGMA user_version=1")
+        migrate_ledger(self.ledger)
+        migrate_ledger(self.ledger)
+        self.assertEqual(self.run_gate()["reason"], "OVERRIDE_ALREADY_EVALUATED")
+        m = override_metrics(self.ledger)["review_behavior"]
+        self.assertEqual(m["frequency_unavailable"], 1)
+        self.assertEqual(m["interval_unavailable"], 1)
+        self.assertEqual(m["reviewers_flagged"], 0)
+
+    def test_invalid_thresholds(self):
+        for kwargs in ({"rapid_seconds": 0}, {"burst_count": 1},
+                       {"burst_window_seconds": -1}, {"rapid_seconds": True}):
+            with self.assertRaises(ValueError):
+                override_metrics(self.ledger, **kwargs)
 
     def test_cli(self):
         for name, obj in (("alert", self.alert), ("review", self.review),
