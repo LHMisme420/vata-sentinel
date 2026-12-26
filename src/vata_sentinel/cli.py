@@ -334,7 +334,46 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--pub", type=Path, required=True, help="Pinned reviewer public key JSON.")
     gate.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
 
+    init_overrides = sub.add_parser("init-override-ledger", help="Explicitly initialize single-use override state.")
+    init_overrides.add_argument("ledger", type=Path)
+    metrics = sub.add_parser("override-metrics", help="Summarize evidence-access observations for recorded override approvals.")
+    metrics.add_argument("ledger", type=Path)
+    override = sub.add_parser("gate-override", help="Consume a single-use workflow exception without bypassing the hard action gate.")
+    for name in ("alert", "review", "grant", "evidence"):
+        override.add_argument(name, type=Path)
+    for name in ("pub", "override-pub", "access-pub", "ledger"):
+        override.add_argument("--" + name, type=Path, required=True)
+    override.add_argument("--access", type=Path)
+    override.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN"])
+
     args = ap.parse_args(argv)
+
+    if args.cmd in ("init-override-ledger", "override-metrics", "gate-override"):
+        from vata_sentinel.applicability import read_gate_json
+        from vata_sentinel.overrides import initialize_ledger, override_metrics, evaluate_override
+        from hashlib import sha256
+        if args.cmd == "init-override-ledger":
+            initialize_ledger(args.ledger)
+            print(json.dumps({"initialized": True}))
+            return EXIT_OK
+        if args.cmd == "override-metrics":
+            print(json.dumps(override_metrics(args.ledger), indent=2, sort_keys=True))
+            return EXIT_OK
+        digest = sha256()
+        with args.evidence.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+        result = evaluate_override(
+            read_gate_json(args.alert), read_gate_json(args.review), args.decision,
+            read_gate_json(args.grant), read_gate_json(args.access) if args.access else None,
+            digest.hexdigest(), read_gate_json(args.pub), read_gate_json(args.override_pub),
+            read_gate_json(args.access_pub), args.ledger,
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return {"ALLOW": EXIT_OK, "REVIEW_REQUIRED": EXIT_VERDICT_ABSTAINED,
+                "INVALID_INPUT": EXIT_INVALID_INPUT, "VERIFICATION_FAILED": EXIT_VERIFICATION_FAILED,
+                "LEDGER_ERROR": EXIT_RUNTIME_ERROR}[result["status"]]
+
 
     if args.cmd == "gate-action":
         from vata_sentinel.applicability import evaluate_action, read_gate_json

@@ -2,6 +2,16 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.4.0] — 2026-12-26
+
+### Added
+- Single-use signed workflow overrides, exact alert/review/evidence binding, a 15-minute maximum lifetime, and a persistent SQLite consumption ledger. Overrides cannot bypass the hard action gate.
+- Independent signed evidence-access observations, separate pinned keys, and metrics for unique eligible approvals without verified access. Missing or invalid access evidence blocks the exception; missing evidence is not proof of no access.
+- `init-override-ledger`, `gate-override`, and `override-metrics` CLI commands, tests and [operator guidance](OVERRIDES.md).
+
+### Limitations
+- Actual human-access instrumentation, organizational independence, execution reconciliation and production false-block performance require operator integration and pilot validation. Existing gate-action behavior is unchanged.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added

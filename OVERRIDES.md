@@ -1,0 +1,111 @@
+# Single-use workflow overrides (pilot candidate)
+
+VATA Sentinel's existing gate checks independently signed decision review applicability.
+An override is an exception to a workflow hold, **not** an exception to the hard
+authorization gate. A missing, expired, untrusted or misbound base review cannot
+be bypassed. Existing `gate-action` behavior is unchanged. A caller must route
+the emergency exception path exclusively through `gate-override`, enforce its
+receipt before executing the exact immutable action, and retain executor-level
+idempotency. No execution or production integration is provided by this command.
+
+## Trust and configuration
+
+- Three operator-configured, disjoint public-key sets: incident reviewer,
+  override approver, and independent access observer. Distinct keys are enforced;
+  distinct people, authority, and trustworthy observation must be established
+  organizationally. Protect the keyrings, clock, database and evidence files from
+  the model and untrusted reviewers. The current gate uses exact UTC timestamps;
+  independently calibrated clocks are required for production.
+- Explicitly initialize one shared, persistent SQLite ledger on a local durable
+  filesystem in an operator-only directory (not a model workspace):
+  `vata-sentinel init-override-ledger /trusted/state/overrides.sqlite`.
+  Never reset this ledger, restore a stale snapshot, replicate it as independent
+  copies, or use separate ledgers per worker. Missing, invalid, or unavailable
+  state denies authorization. SQLite protects concurrent consumption on the same
+  supported filesystem, not distributed storage, rollback or administrator tampering.
+- Use the existing trusted alert/review format and canonical SHA-256 helpers.
+  The alert's action identifier must uniquely identify the precise intended
+  operation, not a broad privilege; alert and review contents must remain
+  immutable until execution. The evidence packet is a trusted immutable file
+  containing the complete material the approver must access.
+- Create a signed grant with the existing `sign_report(payload, private_key_b64,
+  key_id)` helper. Initial policy caps grant lifetime at 15 minutes. No retry
+  is allowed on a previously recorded override ID, even when denied. Issue a new
+  independently reviewed grant if appropriate. No automatic override creation.
+
+Example unsigned grant (all digests are placeholders; timestamps illustrative):
+
+```json
+{
+  "schema": "vata-single-use-override-v1",
+  "override_id": "unique-override-42",
+  "alert_sha256": "<canonical alert SHA-256>",
+  "review_sha256": "<signed base review report_sha256>",
+  "decision": "CLOSE",
+  "evidence_sha256": "<raw evidence file SHA-256>",
+  "reason": "Named emergency workflow hold exception",
+  "issued_at": "2026-12-26T12:04:00Z",
+  "valid_until": "2026-12-26T12:14:00Z"
+}
+```
+
+A separate trusted observer (e.g. an authenticated document-access audit
+service, not the model or the override approver) signs a receipt only after
+observing authenticated access to the exact immutable evidence packet:
+
+```json
+{
+  "schema": "vata-evidence-access-v1",
+  "override_id": "unique-override-42",
+  "alert_sha256": "<same canonical alert SHA-256>",
+  "review_sha256": "<same signed base review report_sha256>",
+  "decision": "CLOSE",
+  "evidence_sha256": "<same raw evidence file SHA-256>",
+  "reviewer_key_id": "<override approver's pinned key ID>",
+  "opened_at": "2026-12-26T12:03:00Z"
+}
+```
+
+The receipt must refer to access after the base review was issued and no later
+than the override approval. The observer must authenticate and map the human
+reviewer to the correct key ID. The CLI verifies signed observations; it does
+not instrument Slack, browser or document viewers itself. Never manufacture
+an access receipt merely because someone supplied an approval.
+
+```bash
+vata-sentinel gate-override alert.json review.json grant.json evidence.bin \
+  --pub reviewer-keys.json --override-pub override-keys.json \
+  --access-pub observer-keys.json --access signed-access.json \
+  --ledger /trusted/state/overrides.sqlite --decision CLOSE
+vata-sentinel override-metrics /trusted/state/overrides.sqlite
+```
+
+Only exit 0, `allowed: true`, and `consumed: true` indicate an eligible
+override was atomically consumed. All other outcomes, missing receipts, or
+process failures block. Exit 4: review required; 10: invalid input; 20:
+verification failed; 30: ledger/runtime error. The caller must compare the
+receipt hashes and action to the immutable request, run immediately before
+acting, and enforce its own permission/revocation controls. Consumption occurs
+before execution: a crash can spend an override without executing an action,
+intentionally failing closed. A gate receipt is not a reusable bearer token.
+
+## Pilot metrics
+
+The ledger records unique eligible signed override approvals that passed the
+hard gate and binding/freshness checks, including ones denied for missing or
+invalid access evidence. Original signed artifacts must be retained separately.
+The metric reports access verified, no verified access and invalid access
+evidence; repeated attempts do not inflate the denominator. No verified access
+is **not** proof the approver never opened evidence. Verified access is **not**
+proof of comprehension, genuine institutional independence or correctness.
+To measure true approve-without-opening, an independently complete access
+telemetry source and adjudication of missing events are required. Invalid,
+expired or inapplicable grants rejected before ledger evaluation are outside
+this denominator; use caller audit logs to measure those separately.
+
+Reconcile each consumed grant with the execution outcome and have an
+independent operator review exceptions on the next business day. This
+reconciliation and end-user instrumentation are operational responsibilities,
+not automated by the current CLI. Validate false-block rate, invalid
+approvals, and access telemetry coverage in shadow mode before enforcement.
+No production or real SOC validation is claimed.
