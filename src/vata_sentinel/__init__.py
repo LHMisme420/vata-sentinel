@@ -1,3 +1,3 @@
 """VATA Sentinel: Autonomous AI security investigation agent for MCP security events."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
