@@ -336,8 +336,13 @@ def main(argv: list[str] | None = None) -> int:
 
     init_overrides = sub.add_parser("init-override-ledger", help="Explicitly initialize single-use override state.")
     init_overrides.add_argument("ledger", type=Path)
+    migration = sub.add_parser("migrate-override-ledger", help="Non-destructively upgrade existing override ledger state.")
+    migration.add_argument("ledger", type=Path)
     metrics = sub.add_parser("override-metrics", help="Summarize evidence-access observations for recorded override approvals.")
     metrics.add_argument("ledger", type=Path)
+    metrics.add_argument("--rapid-seconds", type=int, default=3)
+    metrics.add_argument("--burst-count", type=int, default=40)
+    metrics.add_argument("--burst-window-seconds", type=int, default=180)
     override = sub.add_parser("gate-override", help="Consume a single-use workflow exception without bypassing the hard action gate.")
     for name in ("alert", "review", "grant", "evidence"):
         override.add_argument(name, type=Path)
@@ -348,16 +353,21 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
 
-    if args.cmd in ("init-override-ledger", "override-metrics", "gate-override"):
+    if args.cmd in ("init-override-ledger", "migrate-override-ledger", "override-metrics", "gate-override"):
         from vata_sentinel.applicability import read_gate_json
-        from vata_sentinel.overrides import initialize_ledger, override_metrics, evaluate_override
+        from vata_sentinel.overrides import initialize_ledger, migrate_ledger, override_metrics, evaluate_override
         from hashlib import sha256
         if args.cmd == "init-override-ledger":
             initialize_ledger(args.ledger)
             print(json.dumps({"initialized": True}))
             return EXIT_OK
+        if args.cmd == "migrate-override-ledger":
+            migrate_ledger(args.ledger)
+            print(json.dumps({"ledger_schema_version": 2}))
+            return EXIT_OK
         if args.cmd == "override-metrics":
-            print(json.dumps(override_metrics(args.ledger), indent=2, sort_keys=True))
+            print(json.dumps(override_metrics(args.ledger, rapid_seconds=args.rapid_seconds,
+                burst_count=args.burst_count, burst_window_seconds=args.burst_window_seconds), indent=2, sort_keys=True))
             return EXIT_OK
         digest = sha256()
         with args.evidence.open("rb") as stream:
