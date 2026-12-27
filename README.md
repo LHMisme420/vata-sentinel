@@ -198,19 +198,28 @@ investigation behavior and report verification remain unchanged.
 ## Pre-deployment MCP auth scan (CI)
 
 `.github/workflows/mcp-predeploy-authscan.yml` runs on pull requests that change
-MCP configuration files and can be called with `workflow_call`.
+MCP configuration files, repository code (`src/**`, `scripts/**`, `pyproject.toml`),
+or the workflow itself, and can be called with `workflow_call`.
 
-- By default it starts the bundled loopback server
-  `scripts/ci_loopback_mcp_server.py --profile secure` on the target port. Set
-  `server_profile: insecure` or `server_start_command` to use another local server.
-  The job fails if nothing is listening within 30 seconds.
+- By default on pull requests (`scan_mode=static`), it runs `mcp-authscan`'s
+  local static source scanner against the repository's actual code and MCP
+  configuration, diffs the PR head against the PR base commit (or an explicit
+  `baseline_report_path`), and fails on new issues at or above `min_severity`.
+- Callers that supply a real server via `workflow_call` (`scan_mode: live`,
+  `target_url`, or `server_start_command`) retain full live loopback or
+  explicitly authorized-host scanning (with `scripts/ci_loopback_mcp_server.py`
+  available for local loopback test profiles).
 - `scripts/ci_predeploy_scan.py` runs `mcp-authscan` with `--contact`,
-  `--authorized-by`, `--auth-basis` and `--allow-private` (loopback) and fails
-  closed (exit 2) on scanner usage errors, unreachable targets (scanner exit 3),
-  internal errors, scope refusals, and missing, non-schema-3 or incomplete reports.
-  Scanner exit 1 (findings) and exit 5 (completed assessment with NOT_OBSERVED
-  probes) are accepted when the report is a completed schema-3 report; findings
-  are then judged by `vata-sentinel explain-authscan --fail-on-new`.
+  `--authorized-by`, `--auth-basis` (and `--allow-private` / `--allow-private-host`
+  in live mode) and fails closed (exit 2) on scanner usage errors, unreachable
+  targets (scanner exit 3), internal errors, scope refusals, and missing,
+  non-schema-3 or incomplete reports. Scanner exit 0, 1 (findings), and 5
+  (completed assessment with NOT_OBSERVED probes) are accepted when the report
+  is a completed schema-3 report; findings are then judged by
+  `vata-sentinel explain-authscan --fail-on-new`.
+- `.github/workflows/release-floor-gate.yml` is a reusable `workflow_call` gate
+  that blocks release publishing (`publish-github` needs `mcp-siu-floor-gate`)
+  if the `mcp-siu>=0.28.1` floor regresses.
 - A configured `baseline_report_path` that does not exist fails the job.
 - Workflow inputs reach shell steps only through environment variables.
 - The uploaded artifact contains only `authscan_diff.json` and
