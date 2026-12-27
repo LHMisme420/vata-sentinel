@@ -154,3 +154,53 @@ requires independently complete access and approval logs, human attribution,
 and calibrated clocks. Use flags for review, not automatic discipline or
 denial. No approval without verified evidence access is permitted by the
 existing override gate, regardless of these metrics.
+
+## Auditor-configured evidence freshness
+
+The existing signed review validity interval still applies. To additionally
+enforce maximum review age and maximum age of the underlying evidence, configure
+a trusted policy file independently of the model and reviewer:
+
+```json
+{
+  "schema": "vata-evidence-freshness-v1",
+  "max_review_age_seconds": 3600,
+  "max_evidence_age_seconds": 86400
+}
+```
+
+These values are illustrative, not recommended universal thresholds. The
+auditor/operator chooses positive integer seconds based on the action's risk.
+Pass the file to **both** `gate-action` and `gate-override` using
+`--freshness-policy /trusted/policy.json`. Python integrations pass
+`freshness_policy=policy` to either evaluator. The trusted enforcement
+service must require and pin this configuration; agents must not select,
+edit, or omit it. No policy is configured by default for compatibility with
+existing v1 integrations, and receipts explicitly report POLICY_NOT_CONFIGURED.
+
+A policy-enabled evaluation requires an independently signed
+`vata-decision-review-v2` envelope: all v1 fields plus
+`evidence_observed_at` (timezone-aware ISO timestamp, covered by the
+existing signature). The independent reviewer attests the **oldest relevant
+observation time** of the evidence supporting its conclusion; it must not
+substitute the review or signature timestamp for an unknown observation.
+An observation after review issuance is rejected. A v1 review remains
+compatible in legacy mode, but cannot pass a configured freshness policy.
+
+A review's age and the signed observation's age must each be nonnegative
+and strictly less than the configured maximum. The original signature,
+validity interval, applicability, pinned reviewer, and conclusion checks
+still apply. At the boundary or with missing observation time, the gate
+returns REVIEW_REQUIRED; freshness is UNVERIFIED, not evidence of a false
+claim. Malformed policy or invalid signatures fail closed. An override
+cannot bypass either age limit; the hard gate is rechecked after acquiring
+the ledger lock before consuming the grant. Receipts include the canonical
+policy SHA-256, age measurements when available, freshness status and
+reason codes. Override receipts carry the hard-gate reasons too.
+
+This verifies a trusted reviewer's signed timestamp assertion, not the
+truth of the source timestamp, artifact contents, or telemetry clock
+calibration. It does not measure all evidence individually, prove
+independence, enforce a production action, or guarantee a real-world
+false-block rate. External enforcement must evaluate immediately before the
+action and preserve receipts. No database migration is required.
