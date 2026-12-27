@@ -1,0 +1,7 @@
+{
+  "schema_version": 3,
+  "target": "http://127.0.0.1:18771/mcp",
+  "scan_mode": "auth",
+  "findings_count": 0,
+  "findings": []
+}

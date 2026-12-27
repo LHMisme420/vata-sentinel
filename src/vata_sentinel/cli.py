@@ -41,6 +41,7 @@ from vata_sentinel.detection_rules import (
 from vata_sentinel.campaigns import CampaignError, correlate_campaigns
 from vata_sentinel.feedback import FeedbackError, record_feedback, summarize_feedback
 from vata_sentinel.recommendations import RecommendationError, generate_recommendations, render_recommendations_markdown
+from vata_sentinel.ci_explain import CIAuthscanError, explain_authscan_diff, render_pr_explanation_markdown
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -401,6 +402,15 @@ def main(argv: list[str] | None = None) -> int:
     rcmd.add_argument("--out", type=Path, default=None, help="Optional output path for recommendations JSON.")
     rcmd.add_argument("--markdown-out", type=Path, default=None, help="Optional output path for recommendations Markdown.")
 
+    ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
+    ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
+    ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
+    ea.add_argument("--allow-host", action="append", default=None, help="Explicitly authorized non-loopback target hostname (repeatable).")
+    ea.add_argument("--min-severity", default="MEDIUM", choices=["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"], help="Minimum severity to flag as blocking (default MEDIUM).")
+    ea.add_argument("--fail-on-new", action="store_true", help="Exit with code 4 when new blocking findings are detected.")
+    ea.add_argument("--out-json", type=Path, default=None, help="Optional output path for diff JSON.")
+    ea.add_argument("--out-md", type=Path, default=None, help="Optional output path for PR-ready Markdown explanation.")
+
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
     ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
@@ -670,6 +680,28 @@ def main(argv: list[str] | None = None) -> int:
         except (RecommendationError, OSError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Recommendation generation failed: {exc}")
         print(json.dumps(rec_doc, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "explain-authscan":
+        try:
+            cur_doc = load_json_file(args.current)
+            base_doc = load_json_file(args.baseline) if args.baseline else None
+            diff_doc = explain_authscan_diff(
+                cur_doc,
+                base_doc,
+                min_severity=args.min_severity,
+                allowed_hosts=set(args.allow_host or []),
+            )
+            if args.out_json is not None:
+                save_json_file(args.out_json, diff_doc)
+            if args.out_md is not None:
+                args.out_md.parent.mkdir(parents=True, exist_ok=True)
+                args.out_md.write_text(render_pr_explanation_markdown(diff_doc), encoding="utf-8")
+        except (CIAuthscanError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Authscan explanation failed: {exc}")
+        print(json.dumps(diff_doc, indent=2, sort_keys=True))
+        if args.fail_on_new and diff_doc["status"] == "REGRESSION_DETECTED":
+            return EXIT_VERDICT_ABSTAINED
         return EXIT_OK
 
     return EXIT_USAGE

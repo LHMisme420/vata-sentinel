@@ -1,0 +1,129 @@
+name: MCP Pre-Deployment AuthScan
+
+# Reusable CI workflow: runs mcp-authscan against a local loopback test server
+# (or an explicitly authorized target passed via workflow_call) whenever MCP
+# configuration files change, and generates a VATA explanation artifact and
+# GitHub Actions Job Summary. Never posts public PR comments automatically and
+# never scans unauthorized third-party systems.
+
+on:
+  pull_request:
+    paths:
+      - "mcp.json"
+      - ".mcp.json"
+      - "**/mcp*.json"
+      - "**/mcp*.yml"
+      - "**/mcp*.yaml"
+  workflow_call:
+    inputs:
+      target_url:
+        description: "Loopback (http://127.0.0.1:<port>/mcp) or explicitly authorized MCP endpoint URL"
+        required: false
+        type: string
+        default: "http://127.0.0.1:18771/mcp"
+      allowed_host:
+        description: "Explicitly authorized non-loopback hostname (leave empty for loopback-only)"
+        required: false
+        type: string
+        default: ""
+      server_start_command:
+        description: "Optional command to start a local loopback MCP test server before scanning"
+        required: false
+        type: string
+        default: ""
+      baseline_report_path:
+        description: "Optional path to a baseline mcp-authscan JSON report for diffing"
+        required: false
+        type: string
+        default: ""
+      min_severity:
+        description: "Minimum severity for new findings to fail the gate (INFO|LOW|MEDIUM|HIGH|CRITICAL)"
+        required: false
+        type: string
+        default: "MEDIUM"
+
+permissions:
+  contents: read
+
+jobs:
+  predeploy-authscan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install VATA Sentinel with platform scanners
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -e ".[platform]"
+
+      - name: Validate target scope (loopback or explicitly authorized host only)
+        env:
+          TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
+          ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
+        run: |
+          python3 -c "
+          import os
+          from vata_sentinel.ci_explain import validate_target_scope
+          allowed = {os.environ['ALLOWED_HOST']} if os.environ.get('ALLOWED_HOST') else set()
+          host = validate_target_scope(os.environ['TARGET_URL'], allowed_hosts=allowed)
+          print(f'Verified authorized target host: {host}')
+          "
+
+      - name: Start local test MCP server (if configured)
+        if: ${{ inputs.server_start_command != '' }}
+        run: |
+          nohup bash -lc "${{ inputs.server_start_command }}" > /tmp/mcp-test-server.log 2>&1 &
+          sleep 2
+
+      - name: Run mcp-authscan against authorized target
+        id: authscan
+        env:
+          TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/vata-authscan"
+          mcp-authscan "$TARGET_URL" --json --output "$RUNNER_TEMP/vata-authscan/current_authscan.json" || true
+          test -s "$RUNNER_TEMP/vata-authscan/current_authscan.json"
+
+      - name: Explain new authentication issues with VATA Sentinel
+        id: explain
+        env:
+          ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
+          BASELINE_PATH: ${{ inputs.baseline_report_path || '' }}
+          MIN_SEVERITY: ${{ inputs.min_severity || 'MEDIUM' }}
+        run: |
+          ARGS=(
+            explain-authscan
+            --current "$RUNNER_TEMP/vata-authscan/current_authscan.json"
+            --min-severity "$MIN_SEVERITY"
+            --fail-on-new
+            --out-json "$RUNNER_TEMP/vata-authscan/authscan_diff.json"
+            --out-md "$RUNNER_TEMP/vata-authscan/pr_authscan_summary.md"
+          )
+          if [ -n "$BASELINE_PATH" ] && [ -f "$BASELINE_PATH" ]; then
+            ARGS+=(--baseline "$BASELINE_PATH")
+          fi
+          if [ -n "$ALLOWED_HOST" ]; then
+            ARGS+=(--allow-host "$ALLOWED_HOST")
+          fi
+          set +e
+          vata-sentinel "${ARGS[@]}"
+          RC=$?
+          set -e
+          if [ -f "$RUNNER_TEMP/vata-authscan/pr_authscan_summary.md" ]; then
+            cat "$RUNNER_TEMP/vata-authscan/pr_authscan_summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$RC"
+
+      - name: Upload VATA pre-deployment authscan report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vata-predeploy-authscan-report
+          path: ${{ runner.temp }}/vata-authscan/
+          retention-days: 14

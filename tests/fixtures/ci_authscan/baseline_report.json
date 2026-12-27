@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "target": "http://127.0.0.1:18771/mcp",
+  "scan_mode": "auth",
+  "findings_count": 1,
+  "findings": [
+    {
+      "rule": "MCP-INFO-1",
+      "owasp": "MCP01 Auth Configuration",
+      "severity": "LOW",
+      "confidence": "HIGH",
+      "title": "Verbose server banner",
+      "evidence": "Server header advertises version string.",
+      "remediation": "Omit internal version banners."
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema_version": 3,
+  "target": "http://127.0.0.1:18771/mcp",
+  "scan_mode": "auth",
+  "findings_count": 2,
+  "findings": [
+    {
+      "rule": "MCP-INFO-1",
+      "owasp": "MCP01 Auth Configuration",
+      "severity": "LOW",
+      "confidence": "HIGH",
+      "title": "Verbose server banner",
+      "evidence": "Server header advertises version string.",
+      "remediation": "Omit internal version banners."
+    },
+    {
+      "rule": "OAUTH-PKCE-1",
+      "owasp": "MCP02 Broken Authentication",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "title": "Authorization server accepts plain PKCE downgrade",
+      "evidence": "Token endpoint accepted code_challenge_method=plain on loopback fixture.",
+      "remediation": "Require code_challenge_method=S256 and reject plain challenges."
+    }
+  ]
+}
