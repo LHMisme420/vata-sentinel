@@ -1,10 +1,15 @@
 name: MCP Pre-Deployment AuthScan
 
-# Reusable CI workflow: runs mcp-authscan against a local loopback test server
-# (or an explicitly authorized target passed via workflow_call) whenever MCP
-# configuration files change, and generates a VATA explanation artifact and
-# GitHub Actions Job Summary. Never posts public PR comments automatically and
-# never scans unauthorized third-party systems.
+# Reusable CI workflow: starts a local loopback MCP test server (secure profile
+# by default, or a caller-supplied start command), runs mcp-authscan with the
+# authorization and private-target flags the scanner requires, fails closed on
+# scanner errors, unreachable targets, unusable reports, or a configured but
+# missing baseline, and lets explain-authscan judge reports that contain
+# findings. Writes a VATA explanation to the job summary and uploads only the
+# explanation files (never raw scanner reports or scanner evidence). Never posts
+# public PR comments and never scans unauthorized third-party systems.
+#
+# Workflow inputs are passed to shell steps only through environment variables.
 
 on:
   pull_request:
@@ -27,12 +32,17 @@ on:
         type: string
         default: ""
       server_start_command:
-        description: "Optional command to start a local loopback MCP test server before scanning"
+        description: "Optional command to start a local loopback MCP test server before scanning (default: the bundled secure loopback server)"
         required: false
         type: string
         default: ""
+      server_profile:
+        description: "Profile of the bundled loopback server when server_start_command is empty: secure or insecure"
+        required: false
+        type: string
+        default: "secure"
       baseline_report_path:
-        description: "Optional path to a baseline mcp-authscan JSON report for diffing"
+        description: "Optional path to a baseline mcp-authscan JSON report for diffing (a configured but missing file fails the job)"
         required: false
         type: string
         default: ""
@@ -48,6 +58,13 @@ permissions:
 jobs:
   predeploy-authscan:
     runs-on: ubuntu-latest
+    env:
+      TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
+      ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
+      SERVER_START_COMMAND: ${{ inputs.server_start_command || '' }}
+      SERVER_PROFILE: ${{ inputs.server_profile || 'secure' }}
+      BASELINE_PATH: ${{ inputs.baseline_report_path || '' }}
+      MIN_SEVERITY: ${{ inputs.min_severity || 'MEDIUM' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,9 +80,6 @@ jobs:
           pip install -e ".[platform]"
 
       - name: Validate target scope (loopback or explicitly authorized host only)
-        env:
-          TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
-          ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
         run: |
           python3 -c "
           import os
@@ -75,37 +89,67 @@ jobs:
           print(f'Verified authorized target host: {host}')
           "
 
-      - name: Start local test MCP server (if configured)
-        if: ${{ inputs.server_start_command != '' }}
+      - name: Check configured baseline exists
         run: |
-          nohup bash -lc "${{ inputs.server_start_command }}" > /tmp/mcp-test-server.log 2>&1 &
-          sleep 2
+          if [ -n "$BASELINE_PATH" ] && [ ! -f "$BASELINE_PATH" ]; then
+            echo "Configured baseline_report_path does not exist; failing closed." >&2
+            exit 2
+          fi
 
-      - name: Run mcp-authscan against authorized target
-        id: authscan
-        env:
-          TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
+      - name: Start local loopback MCP test server
         run: |
-          mkdir -p "$RUNNER_TEMP/vata-authscan"
-          mcp-authscan "$TARGET_URL" --json --output "$RUNNER_TEMP/vata-authscan/current_authscan.json" || true
-          test -s "$RUNNER_TEMP/vata-authscan/current_authscan.json"
+          python3 - <<'PY'
+          import os, subprocess
+          from urllib.parse import urlparse
+          log = open(os.environ["RUNNER_TEMP"] + "/mcp-test-server.log", "ab")
+          custom = os.environ.get("SERVER_START_COMMAND", "")
+          if custom:
+              cmd = ["bash", "-lc", custom]
+          else:
+              port = urlparse(os.environ["TARGET_URL"]).port or 80
+              cmd = ["python3", "scripts/ci_loopback_mcp_server.py", "--profile", os.environ.get("SERVER_PROFILE") or "secure", "--port", str(port)]
+          p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+          with open(os.environ["RUNNER_TEMP"] + "/mcp-test-server.pid", "w") as fh:
+              fh.write(str(p.pid))
+          print("started local test server pid", p.pid)
+          PY
+          python3 - <<'PY'
+          import os, socket, sys, time
+          from urllib.parse import urlparse
+          u = urlparse(os.environ["TARGET_URL"])
+          host, port = u.hostname or "127.0.0.1", u.port or (443 if u.scheme == "https" else 80)
+          deadline = time.time() + 30
+          while time.time() < deadline:
+              try:
+                  socket.create_connection((host, port), timeout=1).close()
+                  print(f"local test server is listening on {host}:{port}")
+                  sys.exit(0)
+              except OSError:
+                  time.sleep(0.5)
+          print(f"local test server never listened on {host}:{port}; failing closed", file=sys.stderr)
+          sys.exit(2)
+          PY
+
+      - name: Run mcp-authscan against authorized target (fail closed)
+        env:
+          REPORT_PATH: ${{ runner.temp }}/vata-authscan-raw/current_authscan.json
+          EVIDENCE_DIR: ${{ runner.temp }}/vata-authscan-raw/evidence
+          STATUS_PATH: ${{ runner.temp }}/vata-authscan-raw/scan_status.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/vata-authscan-raw" "$RUNNER_TEMP/vata-authscan"
+          python3 scripts/ci_predeploy_scan.py
 
       - name: Explain new authentication issues with VATA Sentinel
-        id: explain
-        env:
-          ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
-          BASELINE_PATH: ${{ inputs.baseline_report_path || '' }}
-          MIN_SEVERITY: ${{ inputs.min_severity || 'MEDIUM' }}
         run: |
           ARGS=(
             explain-authscan
-            --current "$RUNNER_TEMP/vata-authscan/current_authscan.json"
+            --current "$RUNNER_TEMP/vata-authscan-raw/current_authscan.json"
             --min-severity "$MIN_SEVERITY"
             --fail-on-new
             --out-json "$RUNNER_TEMP/vata-authscan/authscan_diff.json"
             --out-md "$RUNNER_TEMP/vata-authscan/pr_authscan_summary.md"
           )
-          if [ -n "$BASELINE_PATH" ] && [ -f "$BASELINE_PATH" ]; then
+          if [ -n "$BASELINE_PATH" ]; then
             ARGS+=(--baseline "$BASELINE_PATH")
           fi
           if [ -n "$ALLOWED_HOST" ]; then
@@ -120,10 +164,20 @@ jobs:
           fi
           exit "$RC"
 
-      - name: Upload VATA pre-deployment authscan report artifact
+      - name: Upload VATA pre-deployment authscan explanation artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vata-predeploy-authscan-report
-          path: ${{ runner.temp }}/vata-authscan/
+          path: |
+            ${{ runner.temp }}/vata-authscan/authscan_diff.json
+            ${{ runner.temp }}/vata-authscan/pr_authscan_summary.md
+          if-no-files-found: ignore
           retention-days: 14
+
+      - name: Stop local loopback MCP test server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/mcp-test-server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/mcp-test-server.pid")" 2>/dev/null || true
+          fi
