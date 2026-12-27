@@ -1,0 +1,59 @@
+{
+  "clients": {
+    "aaaa1111": {
+      "client": "aaaa1111-synthetic.example.test",
+      "rows": [
+        {
+          "id": 1,
+          "ts": "2026-12-20T01:00:00Z",
+          "client": "aaaa1111",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/",
+          "headers": {}
+        },
+        {
+          "id": 2,
+          "ts": "2026-12-20T01:00:01Z",
+          "client": "aaaa1111",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/.env",
+          "headers": {}
+        },
+        {
+          "id": 3,
+          "ts": "2026-12-20T01:00:02Z",
+          "client": "aaaa1111",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/robots.txt",
+          "headers": {}
+        },
+        {
+          "id": 4,
+          "ts": "2026-12-20T01:00:03Z",
+          "client": "aaaa1111",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/mcp",
+          "headers": {}
+        },
+        {
+          "id": 5,
+          "ts": "2026-12-20T01:00:04Z",
+          "client": "aaaa1111",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/llms.txt",
+          "headers": {}
+        }
+      ]
+    }
+  }
+}

@@ -30,6 +30,14 @@ from vata_sentinel.reporting import (
     write_case_bundle,
 )
 from vata_sentinel.resources import ResourceUnavailableError, find_demo_dir
+from vata_sentinel.detection_rules import (
+    DetectionRuleError,
+    approve_rule,
+    backtest_rule,
+    draft_rule_from_case,
+    load_json_file,
+    save_json_file,
+)
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -345,6 +353,28 @@ def main(argv: list[str] | None = None) -> int:
     metrics.add_argument("--burst-count", type=int, default=40)
     metrics.add_argument("--burst-window-seconds", type=int, default=180)
     override = sub.add_parser("gate-override", help="Consume a single-use workflow exception without bypassing the hard action gate.")
+
+    dr = sub.add_parser("draft-rule", help="Draft a declarative detection rule from a confirmed investigation report (status=draft).")
+    dr.add_argument("--report", type=Path, required=True, help="Signed or unsigned investigation report JSON.")
+    dr.add_argument("--requests", type=Path, required=True, help="Redacted requests snapshot JSON.")
+    dr.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON.")
+    dr.add_argument("--rule-id", default=None, help="Optional explicit rule ID.")
+    dr.add_argument("--title", default=None, help="Optional human-readable rule title.")
+    dr.add_argument("--out", type=Path, required=True, help="Output path for the drafted rule JSON.")
+
+    tr = sub.add_parser("test-rule", help="Backtest a declarative detection rule against past traffic.")
+    tr.add_argument("rule", type=Path, help="Detection rule JSON file.")
+    tr.add_argument("--requests", type=Path, required=True, help="Redacted historical requests snapshot JSON.")
+    tr.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON.")
+    tr.add_argument("--labels", type=Path, default=None, help="Optional JSON mapping client_id -> bool ground truth.")
+    tr.add_argument("--out", type=Path, default=None, help="Optional output path for the backtest report JSON.")
+
+    ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
+    ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
+    ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
+    ar.add_argument("--note", default=None, help="Optional review note.")
+    ar.add_argument("--reject", action="store_true", help="Mark the rule as rejected instead of approved.")
+    ar.add_argument("--out", type=Path, default=None, help="Optional output path (defaults to updating rule file in place).")
     for name in ("alert", "review", "grant", "evidence"):
         override.add_argument(name, type=Path)
     for name in ("pub", "override-pub", "access-pub", "ledger"):
@@ -502,6 +532,49 @@ def main(argv: list[str] | None = None) -> int:
             pub_path=args.pub,
             schema_path=args.schema,
         )
+
+    if args.cmd == "draft-rule":
+        try:
+            report_doc = load_json_file(args.report)
+            req_doc = load_json_file(args.requests)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            rule = draft_rule_from_case(
+                report_doc,
+                req_doc,
+                hits_doc,
+                rule_id=args.rule_id,
+                title=args.title,
+            )
+            save_json_file(args.out, rule)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule drafting failed: {exc}")
+        print(json.dumps(rule, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "test-rule":
+        try:
+            rule_doc = load_json_file(args.rule)
+            req_doc = load_json_file(args.requests)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            labels_doc = load_json_file(args.labels) if args.labels else None
+            result = backtest_rule(rule_doc, req_doc, hits_doc, labels=labels_doc)
+            if args.out is not None:
+                save_json_file(args.out, result)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule backtest failed: {exc}")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "approve-rule":
+        try:
+            rule_doc = load_json_file(args.rule)
+            updated = approve_rule(rule_doc, reviewer=args.reviewer, note=args.note, reject=args.reject)
+            out_path = args.out or args.rule
+            save_json_file(out_path, updated)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule approval failed: {exc}")
+        print(json.dumps(updated, indent=2, sort_keys=True))
+        return EXIT_OK
 
     return EXIT_USAGE
 
