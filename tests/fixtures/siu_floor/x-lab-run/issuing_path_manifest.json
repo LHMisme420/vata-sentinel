@@ -1,0 +1,20 @@
+{
+ "schema": "d1-issuing-path-manifest-v1",
+ "manifest_version": "1.0.0",
+ "manifest_id": "synthetic-floor-manifest",
+ "source": "synthetic",
+ "created_at": "2026-12-22T00:00:00Z",
+ "rotations": [
+  {
+   "epoch_id": "epoch-synthetic",
+   "hmac_key_id": "synthetic-hmac",
+   "effective_from": "2026-12-22T00:00:00Z",
+   "effective_until": null,
+   "surface_issuing_paths": {
+    "decoy-mcp-json": [
+     "/redacted/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   }
+  }
+ ]
+}

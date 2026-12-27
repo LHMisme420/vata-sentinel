@@ -1,0 +1,39 @@
+{
+ "source": "synthetic",
+ "rows": [
+  {
+   "id": 7001,
+   "ts": "2026-12-22T12:00:01.200Z",
+   "surface": "decoy-mcp-json",
+   "issued_client": "5a17e0c3",
+   "hit_client": "5a17e0c3",
+   "delay_s": 0,
+   "valid": 1,
+   "token_prefix": "ktqg4015a17e0c3",
+   "token_len": 102,
+   "check_answer": null,
+   "check_ok": null,
+   "vendor": null,
+   "cutoff": null,
+   "request_id": 5005,
+   "observation_source": "CONFIG_URL_FOLLOWED"
+  },
+  {
+   "id": 7002,
+   "ts": "2026-12-22T13:00:01.200Z",
+   "surface": "decoy-mcp-json",
+   "issued_client": "6b28f1d4",
+   "hit_client": "6b28f1d4",
+   "delay_s": 0,
+   "valid": 1,
+   "token_prefix": "ktqg6s16b28f1d4",
+   "token_len": 102,
+   "check_answer": null,
+   "check_ok": null,
+   "vendor": null,
+   "cutoff": null,
+   "request_id": 6005,
+   "observation_source": "CONFIG_URL_FOLLOWED"
+  }
+ ]
+}

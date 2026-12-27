@@ -1,0 +1,28 @@
+{
+ "incident_id": "SYNTHETIC-cleaninvalid",
+ "summary": "Synthetic mcp-siu floor regression fixture.",
+ "authorization_scope": {
+  "allowed_artifact_roots": [
+   "."
+  ]
+ },
+ "artifacts": {
+  "d1_telemetry": [
+   {
+    "requests_path": "requests.json",
+    "canary_hits_path": "canary_hits.json",
+    "issuing_path_manifest_path": "issuing_path_manifest.json"
+   }
+  ]
+ },
+ "claims": [
+  {
+   "claim_id": "C-7003",
+   "claim": "Client 7c39a2e5 performed automated config-URL retrieval.",
+   "claim_type": "automated_config_url_retrieval",
+   "parameters": {
+    "client": "7c39a2e5"
+   }
+  }
+ ]
+}

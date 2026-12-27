@@ -1,0 +1,26 @@
+name: Release mcp-siu floor gate
+
+# Reusable guard for future releases. The release-vX.Y.Z.yml pipelines are
+# one-time publishers for a single approved version; this workflow runs the
+# mcp-siu floor regression gate on every release/* branch push and fails
+# closed. It has read-only permissions and never publishes.
+on:
+  push:
+    branches: ["release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-siu-floor-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run mcp-siu floor regression gate
+        run: python3 scripts/check_siu_floor.py --work-dir "$RUNNER_TEMP/siu-floor-gate"

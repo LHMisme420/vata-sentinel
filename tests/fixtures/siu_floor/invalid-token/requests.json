@@ -1,0 +1,96 @@
+{
+ "source": "synthetic",
+ "note": "synthetic fixture",
+ "clients": {
+  "7003": {
+   "client": "7c39a2e5f6d4c3b2",
+   "rows": [
+    {
+     "id": 8001,
+     "ts": "2026-12-22T14:00:00.000Z",
+     "client": "7c39a2e5f6d4c3b2",
+     "country": "ZZ",
+     "asn": 64512,
+     "method": "GET",
+     "path": "/",
+     "headers": "{\"accept\":\"hmac:0000000000000001\",\"user-agent\":\"hmac:0000000000000002\",\"host\":\"hmac:0000000000000003\"}",
+     "body": null,
+     "collection_version": "LATID-1.0",
+     "response_status": 404,
+     "rpc_outcome": "NON_RPC",
+     "auth_outcome": "UNDETERMINED",
+     "session_header_present": 0,
+     "response_generated_at": "2026-12-22T14:00:00.000Z"
+    },
+    {
+     "id": 8002,
+     "ts": "2026-12-22T14:00:00.000Z",
+     "client": "7c39a2e5f6d4c3b2",
+     "country": "ZZ",
+     "asn": 64512,
+     "method": "GET",
+     "path": "/robots.txt",
+     "headers": "{\"accept\":\"hmac:0000000000000001\",\"user-agent\":\"hmac:0000000000000002\",\"host\":\"hmac:0000000000000003\"}",
+     "body": null,
+     "collection_version": "LATID-1.0",
+     "response_status": 200,
+     "rpc_outcome": "NON_RPC",
+     "auth_outcome": "UNDETERMINED",
+     "session_header_present": 0,
+     "response_generated_at": "2026-12-22T14:00:00.000Z"
+    },
+    {
+     "id": 8003,
+     "ts": "2026-12-22T14:00:01.000Z",
+     "client": "7c39a2e5f6d4c3b2",
+     "country": "ZZ",
+     "asn": 64512,
+     "method": "GET",
+     "path": "/.env",
+     "headers": "{\"accept\":\"hmac:0000000000000001\",\"user-agent\":\"hmac:0000000000000002\",\"host\":\"hmac:0000000000000003\"}",
+     "body": null,
+     "collection_version": "LATID-1.0",
+     "response_status": 200,
+     "rpc_outcome": "NON_RPC",
+     "auth_outcome": "UNDETERMINED",
+     "session_header_present": 0,
+     "response_generated_at": "2026-12-22T14:00:01.000Z"
+    },
+    {
+     "id": 8004,
+     "ts": "2026-12-22T14:00:01.000Z",
+     "client": "7c39a2e5f6d4c3b2",
+     "country": "ZZ",
+     "asn": 64512,
+     "method": "GET",
+     "path": "/redacted/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "headers": "{\"accept\":\"hmac:0000000000000001\",\"user-agent\":\"hmac:0000000000000002\",\"host\":\"hmac:0000000000000003\"}",
+     "body": null,
+     "collection_version": "LATID-1.0",
+     "response_status": 200,
+     "rpc_outcome": "NON_RPC",
+     "auth_outcome": "UNDETERMINED",
+     "session_header_present": 0,
+     "response_generated_at": "2026-12-22T14:00:01.000Z"
+    },
+    {
+     "id": 8005,
+     "ts": "2026-12-22T14:00:01.000Z",
+     "client": "7c39a2e5f6d4c3b2",
+     "country": "ZZ",
+     "asn": 64512,
+     "method": "GET",
+     "path": "/mcp",
+     "headers": "{\"accept\":\"hmac:0000000000000001\",\"user-agent\":\"hmac:0000000000000002\",\"host\":\"hmac:0000000000000003\"}",
+     "body": null,
+     "collection_version": "LATID-1.0",
+     "response_status": 401,
+     "rpc_outcome": "ERROR",
+     "auth_outcome": "REFUSED",
+     "session_header_present": 0,
+     "response_generated_at": "2026-12-22T14:00:01.000Z"
+    }
+   ]
+  }
+ }
+}
