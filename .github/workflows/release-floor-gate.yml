@@ -1,12 +1,13 @@
 name: Release mcp-siu floor gate
 
-# Reusable guard for future releases. The release-vX.Y.Z.yml pipelines are
-# one-time publishers for a single approved version; this workflow runs the
-# mcp-siu floor regression gate on every release/* branch push and fails
-# closed. It has read-only permissions and never publishes.
+# Reusable guard for releases. Called by release/publishing workflows before
+# publishing via workflow_call, and also runs on every release/* branch push.
+# Fails closed if the declared mcp-siu floor drops below 0.28.1 or synthetic
+# regression cases fail. Read-only permissions; never publishes.
 on:
   push:
     branches: ["release/**"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

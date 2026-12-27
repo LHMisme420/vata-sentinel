@@ -1,13 +1,21 @@
 name: MCP Pre-Deployment AuthScan
 
-# Reusable CI workflow: starts a local loopback MCP test server (secure profile
-# by default, or a caller-supplied start command), runs mcp-authscan with the
-# authorization and private-target flags the scanner requires, fails closed on
-# scanner errors, unreachable targets, unusable reports, or a configured but
-# missing baseline, and lets explain-authscan judge reports that contain
-# findings. Writes a VATA explanation to the job summary and uploads only the
-# explanation files (never raw scanner reports or scanner evidence). Never posts
-# public PR comments and never scans unauthorized third-party systems.
+# Reusable CI workflow:
+# - Default on pull_request (scan_mode=static): runs mcp-authscan's local static
+#   source scanner against the repository's actual code and MCP configuration,
+#   diffs PR head against the PR base commit (when available) or an explicit
+#   baseline, and fails on new issues at or above min_severity.
+# - Live mode (workflow_call with scan_mode=live, or target_url /
+#   server_start_command supplied): validates target scope (loopback or
+#   explicitly authorized host only), optionally starts a caller-supplied local
+#   MCP server (or bundled loopback server when requested), and runs live
+#   mcp-authscan probes.
+#
+# Fails closed on scanner errors, unreachable targets, unusable reports, or a
+# configured but missing baseline. Writes a VATA explanation to the job summary
+# and uploads only the explanation files (never raw scanner reports or scanner
+# evidence). Never posts public PR comments and never scans unauthorized
+# third-party systems.
 #
 # Workflow inputs are passed to shell steps only through environment variables.
 
@@ -19,25 +27,39 @@ on:
       - "**/mcp*.json"
       - "**/mcp*.yml"
       - "**/mcp*.yaml"
+      - "src/**"
+      - "scripts/**"
+      - "pyproject.toml"
+      - ".github/workflows/mcp-predeploy-authscan.yml"
   workflow_call:
     inputs:
-      target_url:
-        description: "Loopback (http://127.0.0.1:<port>/mcp) or explicitly authorized MCP endpoint URL"
+      scan_mode:
+        description: "Scan mode: static (local repository code/config scan, default) or live (authorized MCP endpoint)"
         required: false
         type: string
-        default: "http://127.0.0.1:18771/mcp"
+        default: ""
+      target_path:
+        description: "Local repository or subdirectory path for static scanning (default: .)"
+        required: false
+        type: string
+        default: "."
+      target_url:
+        description: "Loopback (http://127.0.0.1:<port>/mcp) or explicitly authorized MCP endpoint URL for live mode"
+        required: false
+        type: string
+        default: ""
       allowed_host:
-        description: "Explicitly authorized non-loopback hostname (leave empty for loopback-only)"
+        description: "Explicitly authorized non-loopback hostname for live mode (leave empty for loopback-only)"
         required: false
         type: string
         default: ""
       server_start_command:
-        description: "Optional command to start a local loopback MCP test server before scanning (default: the bundled secure loopback server)"
+        description: "Optional command to start a local loopback MCP server before live scanning"
         required: false
         type: string
         default: ""
       server_profile:
-        description: "Profile of the bundled loopback server when server_start_command is empty: secure or insecure"
+        description: "Optional profile of the bundled loopback server when live mode starts a local server without server_start_command: secure or insecure"
         required: false
         type: string
         default: "secure"
@@ -59,15 +81,20 @@ jobs:
   predeploy-authscan:
     runs-on: ubuntu-latest
     env:
-      TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:18771/mcp' }}
+      SCAN_MODE: ${{ inputs.scan_mode || ((inputs.target_url || inputs.server_start_command) && 'live' || 'static') }}
+      TARGET_PATH: ${{ inputs.target_path || '.' }}
+      TARGET_URL: ${{ inputs.target_url || '' }}
       ALLOWED_HOST: ${{ inputs.allowed_host || '' }}
       SERVER_START_COMMAND: ${{ inputs.server_start_command || '' }}
       SERVER_PROFILE: ${{ inputs.server_profile || 'secure' }}
       BASELINE_PATH: ${{ inputs.baseline_report_path || '' }}
       MIN_SEVERITY: ${{ inputs.min_severity || 'MEDIUM' }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.13
         uses: actions/setup-python@v5
@@ -79,16 +106,6 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install -e ".[platform]"
 
-      - name: Validate target scope (loopback or explicitly authorized host only)
-        run: |
-          python3 -c "
-          import os
-          from vata_sentinel.ci_explain import validate_target_scope
-          allowed = {os.environ['ALLOWED_HOST']} if os.environ.get('ALLOWED_HOST') else set()
-          host = validate_target_scope(os.environ['TARGET_URL'], allowed_hosts=allowed)
-          print(f'Verified authorized target host: {host}')
-          "
-
       - name: Check configured baseline exists
         run: |
           if [ -n "$BASELINE_PATH" ] && [ ! -f "$BASELINE_PATH" ]; then
@@ -96,39 +113,71 @@ jobs:
             exit 2
           fi
 
-      - name: Start local loopback MCP test server
+      - name: Validate target scope (live mode only)
+        if: ${{ env.SCAN_MODE == 'live' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from vata_sentinel.ci_explain import validate_target_scope
+          target = os.environ.get("TARGET_URL") or "http://127.0.0.1:18771/mcp"
+          allowed = {os.environ["ALLOWED_HOST"]} if os.environ.get("ALLOWED_HOST") else set()
+          host = validate_target_scope(target, allowed_hosts=allowed)
+          print(f"Verified authorized target host: {host}")
+          PY
+
+      - name: Start local loopback MCP server (live mode only)
+        if: ${{ env.SCAN_MODE == 'live' && (env.SERVER_START_COMMAND != '' || env.ALLOWED_HOST == '') }}
         run: |
           python3 - <<'PY'
           import os, subprocess
           from urllib.parse import urlparse
+          target = os.environ.get("TARGET_URL") or "http://127.0.0.1:18771/mcp"
           log = open(os.environ["RUNNER_TEMP"] + "/mcp-test-server.log", "ab")
           custom = os.environ.get("SERVER_START_COMMAND", "")
           if custom:
               cmd = ["bash", "-lc", custom]
           else:
-              port = urlparse(os.environ["TARGET_URL"]).port or 80
+              port = urlparse(target).port or 18771
               cmd = ["python3", "scripts/ci_loopback_mcp_server.py", "--profile", os.environ.get("SERVER_PROFILE") or "secure", "--port", str(port)]
           p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
           with open(os.environ["RUNNER_TEMP"] + "/mcp-test-server.pid", "w") as fh:
               fh.write(str(p.pid))
-          print("started local test server pid", p.pid)
+          print("started local MCP server pid", p.pid)
           PY
           python3 - <<'PY'
           import os, socket, sys, time
           from urllib.parse import urlparse
-          u = urlparse(os.environ["TARGET_URL"])
+          target = os.environ.get("TARGET_URL") or "http://127.0.0.1:18771/mcp"
+          u = urlparse(target)
           host, port = u.hostname or "127.0.0.1", u.port or (443 if u.scheme == "https" else 80)
           deadline = time.time() + 30
           while time.time() < deadline:
               try:
                   socket.create_connection((host, port), timeout=1).close()
-                  print(f"local test server is listening on {host}:{port}")
+                  print(f"local MCP server is listening on {host}:{port}")
                   sys.exit(0)
               except OSError:
                   time.sleep(0.5)
-          print(f"local test server never listened on {host}:{port}; failing closed", file=sys.stderr)
+          print(f"local MCP server never listened on {host}:{port}; failing closed", file=sys.stderr)
           sys.exit(2)
           PY
+
+      - name: Run mcp-authscan baseline against PR base commit (static mode)
+        if: ${{ env.SCAN_MODE == 'static' && env.BASELINE_PATH == '' && env.PR_BASE_SHA != '' }}
+        env:
+          REPORT_PATH: ${{ runner.temp }}/vata-authscan-raw/base_authscan.json
+          EVIDENCE_DIR: ${{ runner.temp }}/vata-authscan-raw/base_evidence
+          STATUS_PATH: ${{ runner.temp }}/vata-authscan-raw/base_scan_status.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/vata-authscan-raw" "$RUNNER_TEMP/vata-authscan"
+          BASE_TREE="$RUNNER_TEMP/vata-base-tree"
+          git worktree add --detach "$BASE_TREE" "$PR_BASE_SHA"
+          set +e
+          TARGET_PATH="$BASE_TREE/$TARGET_PATH" python3 scripts/ci_predeploy_scan.py
+          BASE_RC=$?
+          set -e
+          if [ -d "$BASE_TREE" ]; then git worktree remove --force "$BASE_TREE"; fi
+          exit "$BASE_RC"
 
       - name: Run mcp-authscan against authorized target (fail closed)
         env:
@@ -137,6 +186,9 @@ jobs:
           STATUS_PATH: ${{ runner.temp }}/vata-authscan-raw/scan_status.json
         run: |
           mkdir -p "$RUNNER_TEMP/vata-authscan-raw" "$RUNNER_TEMP/vata-authscan"
+          if [ "$SCAN_MODE" = "live" ] && [ -z "$TARGET_URL" ]; then
+            export TARGET_URL="http://127.0.0.1:18771/mcp"
+          fi
           python3 scripts/ci_predeploy_scan.py
 
       - name: Explain new authentication issues with VATA Sentinel
@@ -151,6 +203,8 @@ jobs:
           )
           if [ -n "$BASELINE_PATH" ]; then
             ARGS+=(--baseline "$BASELINE_PATH")
+          elif [ "$SCAN_MODE" = "static" ] && [ -n "$PR_BASE_SHA" ]; then
+            ARGS+=(--baseline "$RUNNER_TEMP/vata-authscan-raw/base_authscan.json")
           fi
           if [ -n "$ALLOWED_HOST" ]; then
             ARGS+=(--allow-host "$ALLOWED_HOST")
@@ -175,7 +229,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Stop local loopback MCP test server
+      - name: Stop local loopback MCP server (live mode)
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/mcp-test-server.pid" ]; then

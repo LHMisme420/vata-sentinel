@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """Fail-closed mcp-authscan runner for the pre-deployment CI workflow.
 
-Runs mcp-authscan against the configured target and decides whether the scan
-produced a usable schema-3 report. Scanner exit codes (mcp-authscan 1.1.x):
+Supports two modes controlled by SCAN_MODE:
+  - static: scans a local repository/directory path (TARGET_PATH, default ".")
+            using mcp-authscan's local static source scanner.
+  - live:   scans a loopback or explicitly authorized MCP endpoint URL
+            (TARGET_URL, optional ALLOWED_HOST) with --allow-private /
+            --allow-private-host.
 
+When SCAN_MODE is unset, defaults to "live" if TARGET_URL is non-empty,
+otherwise "static".
+
+Scanner exit codes (mcp-authscan 1.1.x):
   0  completed, no finding at or above --fail-on
   1  completed, finding at or above --fail-on          -> usable (findings are judged by explain-authscan)
   2  usage error                                       -> fail
-  3  target unreachable                                -> fail
+  3  target unreachable / no scannable files           -> fail
   4  internal scan error                               -> fail
   5  completed but incomplete (zero testable probes,
      halted discovery, or NOT_OBSERVED probes present) -> usable only if the report says completed
@@ -16,8 +24,9 @@ produced a usable schema-3 report. Scanner exit codes (mcp-authscan 1.1.x):
 A missing, unparsable, non-schema-3, or not-completed report always fails.
 All configuration comes from environment variables (never interpolated into shell):
 
-  TARGET_URL, ALLOWED_HOST, SCAN_CONTACT, SCAN_AUTHORIZED_BY, SCAN_AUTH_BASIS,
-  AUTHSCAN_BIN (default mcp-authscan), REPORT_PATH, EVIDENCE_DIR, STATUS_PATH
+  SCAN_MODE, TARGET_PATH, SCAN_EXCLUDES, TARGET_URL, ALLOWED_HOST,
+  SCAN_CONTACT, SCAN_AUTHORIZED_BY, SCAN_AUTH_BASIS, AUTHSCAN_BIN,
+  REPORT_PATH, EVIDENCE_DIR, STATUS_PATH
 """
 from __future__ import annotations
 
@@ -30,6 +39,7 @@ from urllib.parse import urlparse
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 USABLE_EXITS = {0, 1, 5}
+DEFAULT_STATIC_EXCLUDES = (".git", "tests/fixtures")
 
 
 def write_status(path: Path, doc: dict) -> None:
@@ -38,13 +48,18 @@ def write_status(path: Path, doc: dict) -> None:
 
 
 def main() -> int:
-    target = os.environ.get("TARGET_URL", "").strip()
+    target_url = os.environ.get("TARGET_URL", "").strip()
+    target_path_env = os.environ.get("TARGET_PATH", "").strip()
+    mode = os.environ.get("SCAN_MODE", "").strip().lower()
+    if not mode:
+        mode = "live" if target_url else "static"
+
     allowed_host = os.environ.get("ALLOWED_HOST", "").strip().lower()
     report = Path(os.environ.get("REPORT_PATH", "current_authscan.json"))
     evidence = Path(os.environ.get("EVIDENCE_DIR", str(report.parent / "evidence")))
     status_path = Path(os.environ.get("STATUS_PATH", str(report.parent / "scan_status.json")))
     scanner = os.environ.get("AUTHSCAN_BIN", "mcp-authscan")
-    status: dict = {"target": target, "report": str(report)}
+    status: dict = {"scan_mode": mode, "report": str(report)}
 
     def fail(reason: str) -> int:
         status["usable"] = False
@@ -53,23 +68,44 @@ def main() -> int:
         print(f"mcp-authscan gate: FAIL: {reason}", file=sys.stderr)
         return 2
 
-    host = (urlparse(target).hostname or "").lower()
-    if not host:
-        return fail("TARGET_URL is empty or has no hostname")
-    if host not in LOOPBACK_HOSTS and host != allowed_host:
-        return fail(f"target host {host!r} is neither loopback nor the explicitly authorized host")
+    if mode not in {"static", "live"}:
+        return fail(f"unsupported SCAN_MODE {mode!r}; expected 'static' or 'live'")
 
-    cmd = [
-        scanner, target, "--json", "--output", str(report),
-        "--evidence-dir", str(evidence),
-        "--contact", os.environ.get("SCAN_CONTACT", "ci@example.com"),
-        "--authorized-by", os.environ.get("SCAN_AUTHORIZED_BY", "VATA CI"),
-        "--auth-basis", os.environ.get("SCAN_AUTH_BASIS", "local loopback CI test server"),
-    ]
-    if host in LOOPBACK_HOSTS:
-        cmd.append("--allow-private")
-    elif allowed_host:
-        cmd.extend(["--allow-private-host", allowed_host])
+    if mode == "static":
+        scan_dir = Path(target_path_env or ".").resolve()
+        status["target"] = str(scan_dir)
+        if not scan_dir.is_dir():
+            return fail(f"TARGET_PATH {str(scan_dir)!r} does not exist or is not a directory")
+        excludes_raw = os.environ.get("SCAN_EXCLUDES", ",".join(DEFAULT_STATIC_EXCLUDES))
+        excludes = [x.strip() for x in excludes_raw.split(",") if x.strip()]
+        cmd = [
+            scanner, str(scan_dir), "--json", "--output", str(report),
+            "--evidence-dir", str(evidence),
+            "--contact", os.environ.get("SCAN_CONTACT", "ci@example.com"),
+            "--authorized-by", os.environ.get("SCAN_AUTHORIZED_BY", "VATA CI"),
+            "--auth-basis", os.environ.get("SCAN_AUTH_BASIS", "local repository static scan"),
+        ]
+        for ex in excludes:
+            cmd.extend(["--exclude", ex])
+    else:
+        status["target"] = target_url
+        host = (urlparse(target_url).hostname or "").lower()
+        if not host:
+            return fail("TARGET_URL is empty or has no hostname")
+        if host not in LOOPBACK_HOSTS and host != allowed_host:
+            return fail(f"target host {host!r} is neither loopback nor the explicitly authorized host")
+        cmd = [
+            scanner, target_url, "--json", "--output", str(report),
+            "--evidence-dir", str(evidence),
+            "--contact", os.environ.get("SCAN_CONTACT", "ci@example.com"),
+            "--authorized-by", os.environ.get("SCAN_AUTHORIZED_BY", "VATA CI"),
+            "--auth-basis", os.environ.get("SCAN_AUTH_BASIS", "authorized pre-deployment CI scan"),
+        ]
+        if host in LOOPBACK_HOSTS:
+            cmd.append("--allow-private")
+        elif allowed_host:
+            cmd.extend(["--allow-private-host", allowed_host])
+
     evidence.mkdir(parents=True, exist_ok=True)
     if report.exists():
         report.unlink()
@@ -107,7 +143,7 @@ def main() -> int:
     status["usable"] = True
     status["assessment_incomplete"] = rc == 5
     write_status(status_path, status)
-    print(f"mcp-authscan gate: usable report (scanner exit {rc}, condition {doc.get('exit_condition')}, findings {doc.get('findings_count')})")
+    print(f"mcp-authscan gate ({mode}): usable report (scanner exit {rc}, condition {doc.get('exit_condition')}, findings {doc.get('findings_count')})")
     return 0
 
 

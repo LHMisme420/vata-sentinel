@@ -93,9 +93,10 @@ def declared_floors(repo: Path) -> dict[str, tuple[int, ...] | None]:
 
 
 def latest_pypi_version(package: str) -> str:
-    url = f"https://pypi.org/pypi/{package}/json"
+    if package != "mcp-siu":
+        raise GateError(f"unsupported PyPI package lookup: {package!r}")
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
+        with urllib.request.urlopen("https://pypi.org/pypi/mcp-siu/json", timeout=30) as resp:
             payload = json.load(resp)
     except Exception as exc:  # noqa: BLE001 - fail closed on any lookup error
         raise GateError(f"could not read latest {package} version from PyPI: {type(exc).__name__}") from exc

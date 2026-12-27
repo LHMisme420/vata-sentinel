@@ -1,14 +1,15 @@
 """Pre-deployment mcp-authscan diffing and PR-ready explanation generator.
 
 Compares a head mcp-authscan JSON report against an optional baseline report,
-enforces target-scope hygiene (loopback or explicitly allowlisted hosts only),
-and produces a Markdown summary suitable for CI job summaries and artifacts
-without posting public PR comments automatically.
+enforces target-scope hygiene (local static paths, loopback, or explicitly
+allowlisted hosts only), and produces a Markdown summary suitable for CI job
+summaries and artifacts without posting public PR comments automatically.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
@@ -30,11 +31,25 @@ def _normalize_severity(val: Any) -> str:
     return s if s in SEVERITY_RANK else "INFO"
 
 
+def _is_local_static_target(target: str) -> bool:
+    s = target.strip()
+    if not s or "://" in s or "\x00" in s:
+        return False
+    parsed = urlparse(s)
+    return not parsed.scheme
+
+
 def validate_target_scope(target: str, allowed_hosts: set[str] | None = None) -> str:
-    """Ensure the scanned target is loopback or explicitly authorized."""
+    """Ensure the scanned target is a local static path, loopback, or explicitly authorized."""
     if not isinstance(target, str) or not target.strip():
-        raise CIAuthscanError("Authscan report is missing a non-empty 'target' URL.")
-    parsed = urlparse(target.strip())
+        raise CIAuthscanError("Authscan report is missing a non-empty 'target' URL or path.")
+    cleaned = target.strip()
+    if _is_local_static_target(cleaned):
+        parts = PurePosixPath(cleaned.replace("\\", "/")).parts
+        if ".." in parts:
+            raise CIAuthscanError(f"Local static target {target!r} must not contain '..' path traversal.")
+        return "local-static"
+    parsed = urlparse(cleaned)
     host = (parsed.hostname or "").lower()
     if not host:
         raise CIAuthscanError(f"Could not parse hostname from target {target!r}.")
@@ -46,11 +61,22 @@ def validate_target_scope(target: str, allowed_hosts: set[str] | None = None) ->
     )
 
 
-def _finding_key(f: dict[str, Any]) -> tuple[str, str, str]:
+def _normalize_location(loc: str, target: str) -> str:
+    if not loc or not target or not _is_local_static_target(target):
+        return loc
+    norm_loc = loc.replace("\\", "/")
+    norm_tgt = target.strip().replace("\\", "/").rstrip("/")
+    if norm_tgt and norm_tgt != "." and norm_loc.startswith(norm_tgt + "/"):
+        return norm_loc[len(norm_tgt) + 1 :]
+    return norm_loc
+
+
+def _finding_key(f: dict[str, Any], target: str = "") -> tuple[str, str, str]:
+    raw_loc = str(f.get("endpoint") or f.get("file") or "")
     return (
         str(f.get("rule") or f.get("ref") or "UNKNOWN"),
         str(f.get("title") or f.get("description") or ""),
-        str(f.get("endpoint") or f.get("file") or ""),
+        _normalize_location(raw_loc, target),
     )
 
 
@@ -69,6 +95,7 @@ def explain_authscan_diff(
 
     target = str(current_report.get("target") or "")
     host = validate_target_scope(target, allowed_hosts=allowed_hosts)
+    base_target = str(baseline_report.get("target") or "") if isinstance(baseline_report, dict) else ""
 
     cur_findings = [f for f in (current_report.get("findings") or []) if isinstance(f, dict)]
     base_findings = (
@@ -77,15 +104,15 @@ def explain_authscan_diff(
         else []
     )
 
-    base_keys = {_finding_key(f) for f in base_findings}
-    cur_keys = {_finding_key(f) for f in cur_findings}
+    base_keys = {_finding_key(f, base_target) for f in base_findings}
+    cur_keys = {_finding_key(f, target) for f in cur_findings}
 
-    new_all = [f for f in cur_findings if _finding_key(f) not in base_keys]
-    resolved = [f for f in base_findings if _finding_key(f) not in cur_keys]
-    unchanged = [f for f in cur_findings if _finding_key(f) in base_keys]
+    new_all = [f for f in cur_findings if _finding_key(f, target) not in base_keys]
+    resolved = [f for f in base_findings if _finding_key(f, base_target) not in cur_keys]
+    unchanged = [f for f in cur_findings if _finding_key(f, target) in base_keys]
 
     new_blocking = [
-        f for f in new_all if SEVERITY_RANK[_normalize_severity(f.get('severity'))] >= min_rank
+        f for f in new_all if SEVERITY_RANK[_normalize_severity(f.get("severity"))] >= min_rank
     ]
 
     explanations: list[dict[str, Any]] = []
@@ -94,7 +121,10 @@ def explain_authscan_diff(
         rule = str(f.get("rule") or f.get("ref") or "UNKNOWN")
         owasp = str(f.get("owasp") or "Unspecified")
         title = str(f.get("title") or f.get("description") or rule)
-        remediation = str(f.get("remediation") or "Review MCP OAuth/auth configuration and enforce strict validation before deployment.")
+        remediation = str(
+            f.get("remediation")
+            or "Review MCP OAuth/auth configuration and enforce strict validation before deployment."
+        )
         evidence = str(f.get("evidence") or "")[:300]
         explanations.append(
             {
