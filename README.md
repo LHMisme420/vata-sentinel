@@ -194,3 +194,28 @@ conflicting reviews, inventory aliases, revocation, action-specific permissions
 or all possible evidence misbinding. The EXP-007 retrospective replay motivated
 this control; it does not establish production effectiveness. Existing
 investigation behavior and report verification remain unchanged.
+
+## Pre-deployment MCP auth scan (CI)
+
+`.github/workflows/mcp-predeploy-authscan.yml` runs on pull requests that change
+MCP configuration files and can be called with `workflow_call`.
+
+- By default it starts the bundled loopback server
+  `scripts/ci_loopback_mcp_server.py --profile secure` on the target port. Set
+  `server_profile: insecure` or `server_start_command` to use another local server.
+  The job fails if nothing is listening within 30 seconds.
+- `scripts/ci_predeploy_scan.py` runs `mcp-authscan` with `--contact`,
+  `--authorized-by`, `--auth-basis` and `--allow-private` (loopback) and fails
+  closed (exit 2) on scanner usage errors, unreachable targets (scanner exit 3),
+  internal errors, scope refusals, and missing, non-schema-3 or incomplete reports.
+  Scanner exit 1 (findings) and exit 5 (completed assessment with NOT_OBSERVED
+  probes) are accepted when the report is a completed schema-3 report; findings
+  are then judged by `vata-sentinel explain-authscan --fail-on-new`.
+- A configured `baseline_report_path` that does not exist fails the job.
+- Workflow inputs reach shell steps only through environment variables.
+- The uploaded artifact contains only `authscan_diff.json` and
+  `pr_authscan_summary.md`, not the raw scanner report or scanner evidence.
+
+Observed locally with mcp-authscan 1.1.61: secure loopback server, scanner exit 5
+(`not_observed_present`, 0 findings), job exit 0; insecure loopback server,
+scanner exit 1 (3 HIGH findings including ZERO-AUTH), job exit 4.
