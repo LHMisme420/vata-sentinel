@@ -116,6 +116,7 @@ def evaluate_override(
     evidence_sha256: str, reviewer_keys: dict[str, str],
     override_keys: dict[str, str], access_keys: dict[str, str],
     ledger: Path, *, now: datetime | None = None,
+    freshness_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Consume a signed workflow exception once; record access evidence separately.
 
@@ -143,7 +144,10 @@ def evaluate_override(
             return finish("INVALID_INPUT", "KEY_ROLES_NOT_SEPARATE")
         if not isinstance(evidence_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", evidence_sha256):
             return finish("INVALID_INPUT", "INVALID_EVIDENCE_DIGEST")
-        base = evaluate_action(alert, review, decision, reviewer_keys, now=clock)
+        base = evaluate_action(alert, review, decision, reviewer_keys, now=clock,
+                               freshness_policy=freshness_policy)
+        result["freshness"] = base["freshness"]
+        result["hard_gate_reasons"] = base["reasons"]
         if not base["allowed"]:
             return finish("REVIEW_REQUIRED", "HARD_GATE_DENIED")
         if not _verified(grant, override_keys, GRANT, "vata-single-use-override-v1"):
@@ -191,9 +195,11 @@ def evaluate_override(
             db.execute("BEGIN IMMEDIATE")
             clock = current()
             # Recheck both permissions after acquiring the serialization lock.
-            if not issued <= clock < expires or not evaluate_action(
-                alert, review, decision, reviewer_keys, now=clock
-            )["allowed"]:
+            current_base = evaluate_action(alert, review, decision, reviewer_keys,
+                                           now=clock, freshness_policy=freshness_policy)
+            result["freshness"] = current_base["freshness"]
+            result["hard_gate_reasons"] = current_base["reasons"]
+            if not issued <= clock < expires or not current_base["allowed"]:
                 return finish("REVIEW_REQUIRED", "PERMISSION_EXPIRED_WHILE_WAITING")
             if db.execute("SELECT 1 FROM approvals WHERE override_id=?",
                           (grant["override_id"],)).fetchone():
