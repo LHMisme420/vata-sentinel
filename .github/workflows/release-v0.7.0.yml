@@ -1,0 +1,22 @@
+name: Publish Sentinel 0.7.0
+
+# Release pipeline for v0.7.0. Pushing release/v0.7.0 calls the reusable
+# release workflow, which publishes only after the full suite and the mcp-siu
+# floor gate pass. GitHub release only; never publishes to PyPI.
+# Do not publish from pull requests or modify existing release tags.
+on:
+  push:
+    branches: [release/v0.7.0]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: "0.7.0"
+      title: "VATA Sentinel v0.7.0 — Investigation Suite and mcp-siu 0.28.1 Floor"
+      notes: "Restores the mcp-siu minimum to >=0.28.1 (releases 0.4.0 through 0.6.0 declared >=0.28.0). Adds declarative detection rule drafting, backtesting and explicit approval; cross-client, cross-day behavioral campaign correlation; an analyst feedback ledger with accuracy metrics and advisory adjustment suggestions; evidence-backed advisory response recommendations, with authorization-token canary hits flagged for separate review; and a pre-deployment mcp-authscan explainer with a reusable CI workflow that statically scans the repository by default and fails closed. Adds the mcp-siu floor regression gate and a reusable GitHub release workflow that publishes only after the full test suite and the floor gate pass. Includes wheel, source distribution and SHA-256 manifest. See CHANGELOG.md."
