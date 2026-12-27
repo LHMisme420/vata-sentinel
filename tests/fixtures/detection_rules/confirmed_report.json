@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "report_id": "RPT-SYNTH-RULE-001",
+  "incident_id": "INC-SYNTH-RULE-001",
+  "generated_at": "2026-12-20T00:00:00Z",
+  "agent_version": "0.6.0",
+  "llm_provider": "deterministic",
+  "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "qualified_findings": [
+    {
+      "claim_id": "C-9001",
+      "claim": "Client aaaa1111 performed automated config-URL retrieval.",
+      "verdict": "SUPPORTED",
+      "evidence_ids": [
+        "EV-9001"
+      ],
+      "provenance": [
+        {
+          "evidence_id": "EV-9001",
+          "source_tool": "mcp-siu",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "verification_status": "VERIFIED"
+        }
+      ],
+      "reasoning": "Confirmed automated retrieval of decoy-mcp-json canary.",
+      "limitations": []
+    }
+  ]
+}

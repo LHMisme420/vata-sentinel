@@ -1,0 +1,94 @@
+{
+  "clients": {
+    "1111aaaa": {
+      "client": "1111aaaa.example.test",
+      "rows": [
+        {
+          "id": 1,
+          "ts": "2026-12-22T01:00:00Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/",
+          "headers": {}
+        },
+        {
+          "id": 2,
+          "ts": "2026-12-22T01:00:01Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/.env",
+          "headers": {}
+        },
+        {
+          "id": 3,
+          "ts": "2026-12-22T01:00:02Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/robots.txt",
+          "headers": {}
+        },
+        {
+          "id": 4,
+          "ts": "2026-12-22T01:00:03Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/mcp",
+          "headers": {}
+        },
+        {
+          "id": 5,
+          "ts": "2026-12-22T01:00:04Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/llms.txt",
+          "headers": {}
+        },
+        {
+          "id": 6,
+          "ts": "2026-12-22T01:00:05Z",
+          "client": "1111aaaa",
+          "country": "US",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/redacted/aaaa0001",
+          "headers": {}
+        }
+      ]
+    },
+    "9999ffff": {
+      "client": "9999ffff.example.org",
+      "rows": [
+        {
+          "id": 50,
+          "ts": "2026-12-22T05:00:00Z",
+          "client": "9999ffff",
+          "country": "DE",
+          "asn": 64599,
+          "method": "GET",
+          "path": "/health",
+          "headers": {}
+        },
+        {
+          "id": 51,
+          "ts": "2026-12-22T05:00:01Z",
+          "client": "9999ffff",
+          "country": "DE",
+          "asn": 64599,
+          "method": "GET",
+          "path": "/status",
+          "headers": {}
+        }
+      ]
+    }
+  }
+}

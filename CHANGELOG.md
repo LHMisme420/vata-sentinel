@@ -2,6 +2,14 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Restored the minimum `mcp-siu` version `>=0.28.1` from v0.3.1 (`73169a64`) in the `platform` extra, the verifier provenance gate, and the test skip conditions. Releases 0.4.0 through 0.6.0 were cut from a `main` that did not contain v0.3.1 and declared `>=0.28.0`. `mcp-siu 0.28.0` contains the `config_url.py` detector blocked in the Dec 21 release review, which trusted client-supplied `x-operator` / `x-lab-run` headers to exclude sessions. No other change to Sentinel behavior.
+
+### Added
+- `scripts/check_siu_floor.py` regression gate, run by CI and by `release-floor-gate.yml` on `release/**` pushes. It fails closed unless the declared mcp-siu floors agree and are at least `0.28.1`, the synthetic clean, `x-operator` and `x-lab-run` cases are SUPPORTED with both the declared minimum and the latest mcp-siu, the invalid-token negative control stays NOT_ESTABLISHED, and mcp-siu `0.28.0` is refused by the runtime gate. Fixtures in `tests/fixtures/siu_floor/` are synthetic.
+
 ## [0.6.0] — 2026-12-27
 
 ### Added

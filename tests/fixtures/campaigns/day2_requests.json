@@ -1,0 +1,79 @@
+{
+  "clients": {
+    "2222bbbb": {
+      "client": "2222bbbb.example.test",
+      "rows": [
+        {
+          "id": 101,
+          "ts": "2026-12-24T09:00:00Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/",
+          "headers": {}
+        },
+        {
+          "id": 102,
+          "ts": "2026-12-24T09:00:01Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/.env",
+          "headers": {}
+        },
+        {
+          "id": 103,
+          "ts": "2026-12-24T09:00:02Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/robots.txt",
+          "headers": {}
+        },
+        {
+          "id": 104,
+          "ts": "2026-12-24T09:00:03Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/mcp",
+          "headers": {}
+        },
+        {
+          "id": 105,
+          "ts": "2026-12-24T09:00:04Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/llms.txt",
+          "headers": {}
+        },
+        {
+          "id": 106,
+          "ts": "2026-12-24T09:00:05Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/redacted/aaaa0001",
+          "headers": {}
+        },
+        {
+          "id": 107,
+          "ts": "2026-12-24T09:00:06Z",
+          "client": "2222bbbb",
+          "country": "GB",
+          "asn": 64512,
+          "method": "GET",
+          "path": "/CLAUDE.md",
+          "headers": {}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0",
+  "report_id": "RPT-SYNTH-FB-001",
+  "incident_id": "INC-SYNTH-FB-001",
+  "report_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "qualified_findings": [
+    {
+      "claim_id": "C-8001",
+      "claim": "Synthetic config-URL retrieval.",
+      "verdict": "SUPPORTED",
+      "evidence_ids": [
+        "EV-1"
+      ],
+      "provenance": [],
+      "reasoning": "ok",
+      "limitations": []
+    },
+    {
+      "claim_id": "C-8002",
+      "claim": "Synthetic benign check.",
+      "verdict": "NOT_ESTABLISHED",
+      "evidence_ids": [
+        "EV-2"
+      ],
+      "provenance": [],
+      "reasoning": "none",
+      "limitations": []
+    }
+  ]
+}

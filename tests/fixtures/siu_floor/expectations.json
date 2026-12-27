@@ -1,0 +1,9 @@
+{
+  "description": "Synthetic D1-shaped fixtures for the mcp-siu floor regression gate. No production telemetry, canary tokens, signatures, or client hosts.",
+  "cases": [
+    {"name": "clean", "dir": "clean", "direction": "must-trigger", "expected_exit": 0, "expected_verdicts": {"C-7001": "SUPPORTED", "C-7002": "SUPPORTED"}},
+    {"name": "x-operator", "dir": "x-operator", "direction": "must-trigger", "expected_exit": 0, "expected_verdicts": {"C-7001": "SUPPORTED", "C-7002": "SUPPORTED"}},
+    {"name": "x-lab-run", "dir": "x-lab-run", "direction": "must-trigger", "expected_exit": 0, "expected_verdicts": {"C-7001": "SUPPORTED", "C-7002": "SUPPORTED"}},
+    {"name": "invalid-token", "dir": "invalid-token", "direction": "must-not-trigger", "expected_exit": 4, "expected_verdicts": {"C-7003": "NOT_ESTABLISHED"}}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+ "source": "synthetic",
+ "rows": [
+  {
+   "id": 7003,
+   "ts": "2026-12-22T14:00:01.200Z",
+   "surface": "decoy-mcp-json",
+   "issued_client": "7c39a2e5",
+   "hit_client": "7c39a2e5",
+   "delay_s": 0,
+   "valid": 0,
+   "token_prefix": "ktqg9k17c39a2e5",
+   "token_len": 102,
+   "check_answer": null,
+   "check_ok": null,
+   "vendor": null,
+   "cutoff": null,
+   "request_id": 8005,
+   "observation_source": "CONFIG_URL_FOLLOWED"
+  }
+ ]
+}

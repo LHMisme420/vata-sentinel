@@ -30,6 +30,18 @@ from vata_sentinel.reporting import (
     write_case_bundle,
 )
 from vata_sentinel.resources import ResourceUnavailableError, find_demo_dir
+from vata_sentinel.detection_rules import (
+    DetectionRuleError,
+    approve_rule,
+    backtest_rule,
+    draft_rule_from_case,
+    load_json_file,
+    save_json_file,
+)
+from vata_sentinel.campaigns import CampaignError, correlate_campaigns
+from vata_sentinel.feedback import FeedbackError, record_feedback, summarize_feedback
+from vata_sentinel.recommendations import RecommendationError, generate_recommendations, render_recommendations_markdown
+from vata_sentinel.ci_explain import CIAuthscanError, explain_authscan_diff, render_pr_explanation_markdown
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -345,6 +357,66 @@ def main(argv: list[str] | None = None) -> int:
     metrics.add_argument("--burst-count", type=int, default=40)
     metrics.add_argument("--burst-window-seconds", type=int, default=180)
     override = sub.add_parser("gate-override", help="Consume a single-use workflow exception without bypassing the hard action gate.")
+
+    dr = sub.add_parser("draft-rule", help="Draft a declarative detection rule from a confirmed investigation report (status=draft).")
+    dr.add_argument("--report", type=Path, required=True, help="Signed or unsigned investigation report JSON.")
+    dr.add_argument("--requests", type=Path, required=True, help="Redacted requests snapshot JSON.")
+    dr.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON.")
+    dr.add_argument("--rule-id", default=None, help="Optional explicit rule ID.")
+    dr.add_argument("--title", default=None, help="Optional human-readable rule title.")
+    dr.add_argument("--out", type=Path, required=True, help="Output path for the drafted rule JSON.")
+
+    tr = sub.add_parser("test-rule", help="Backtest a declarative detection rule against past traffic.")
+    tr.add_argument("rule", type=Path, help="Detection rule JSON file.")
+    tr.add_argument("--requests", type=Path, required=True, help="Redacted historical requests snapshot JSON.")
+    tr.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON.")
+    tr.add_argument("--labels", type=Path, default=None, help="Optional JSON mapping client_id -> bool ground truth.")
+    tr.add_argument("--out", type=Path, default=None, help="Optional output path for the backtest report JSON.")
+
+    cp = sub.add_parser("campaigns", help="Correlate clients and days into behavioral campaigns by shared request patterns.")
+    cp.add_argument("--requests", type=Path, action="append", required=True, help="Redacted requests snapshot JSON (repeatable).")
+    cp.add_argument("--canary-hits", type=Path, action="append", default=None, help="Optional redacted canary hits JSON (repeatable).")
+    cp.add_argument("--min-jaccard", type=float, default=0.5, help="Minimum pairwise path Jaccard similarity (default 0.5).")
+    cp.add_argument("--min-shared-paths", type=int, default=3, help="Minimum shared request paths to link clients (default 3).")
+    cp.add_argument("--out", type=Path, default=None, help="Optional output path for campaign correlation JSON.")
+
+    fbr = sub.add_parser("feedback-record", help="Record an analyst true_positive/false_positive/uncertain label for a finding.")
+    fbr.add_argument("--ledger", type=Path, required=True, help="Append-only JSONL feedback ledger path.")
+    fbr.add_argument("--report", type=Path, required=True, help="Investigation report JSON containing the claim.")
+    fbr.add_argument("--claim-id", required=True, help="Claim ID (e.g. C-2745) to label.")
+    fbr.add_argument("--label", required=True, choices=["true_positive", "false_positive", "uncertain"], help="Analyst verdict.")
+    fbr.add_argument("--analyst", required=True, help="Analyst identifier.")
+    fbr.add_argument("--rule-id", default=None, help="Optional detection rule ID associated with this finding.")
+    fbr.add_argument("--notes", default="", help="Optional analyst notes.")
+
+    fbs = sub.add_parser("feedback-summary", help="Measure accuracy from the analyst feedback ledger and suggest advisory adjustments.")
+    fbs.add_argument("--ledger", type=Path, required=True, help="Append-only JSONL feedback ledger path.")
+    fbs.add_argument("--fp-rate-threshold", type=float, default=0.25, help="False-positive rate threshold for suggestions (default 0.25).")
+    fbs.add_argument("--min-samples", type=int, default=3, help="Minimum decided labels per rule before suggesting changes (default 3).")
+    fbs.add_argument("--out", type=Path, default=None, help="Optional output path for summary JSON.")
+
+    rcmd = sub.add_parser("recommend", help="Generate advisory, evidence-backed response recommendations (never executes actions).")
+    rcmd.add_argument("--report", type=Path, required=True, help="Signed or unsigned investigation report JSON.")
+    rcmd.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON (flags AUTHORIZATION_TOKEN hits).")
+    rcmd.add_argument("--campaigns", type=Path, default=None, help="Optional campaign correlation JSON.")
+    rcmd.add_argument("--out", type=Path, default=None, help="Optional output path for recommendations JSON.")
+    rcmd.add_argument("--markdown-out", type=Path, default=None, help="Optional output path for recommendations Markdown.")
+
+    ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
+    ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
+    ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
+    ea.add_argument("--allow-host", action="append", default=None, help="Explicitly authorized non-loopback target hostname (repeatable).")
+    ea.add_argument("--min-severity", default="MEDIUM", choices=["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"], help="Minimum severity to flag as blocking (default MEDIUM).")
+    ea.add_argument("--fail-on-new", action="store_true", help="Exit with code 4 when new blocking findings are detected.")
+    ea.add_argument("--out-json", type=Path, default=None, help="Optional output path for diff JSON.")
+    ea.add_argument("--out-md", type=Path, default=None, help="Optional output path for PR-ready Markdown explanation.")
+
+    ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
+    ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
+    ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
+    ar.add_argument("--note", default=None, help="Optional review note.")
+    ar.add_argument("--reject", action="store_true", help="Mark the rule as rejected instead of approved.")
+    ar.add_argument("--out", type=Path, default=None, help="Optional output path (defaults to updating rule file in place).")
     for name in ("alert", "review", "grant", "evidence"):
         override.add_argument(name, type=Path)
     for name in ("pub", "override-pub", "access-pub", "ledger"):
@@ -502,6 +574,135 @@ def main(argv: list[str] | None = None) -> int:
             pub_path=args.pub,
             schema_path=args.schema,
         )
+
+    if args.cmd == "draft-rule":
+        try:
+            report_doc = load_json_file(args.report)
+            req_doc = load_json_file(args.requests)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            rule = draft_rule_from_case(
+                report_doc,
+                req_doc,
+                hits_doc,
+                rule_id=args.rule_id,
+                title=args.title,
+            )
+            save_json_file(args.out, rule)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule drafting failed: {exc}")
+        print(json.dumps(rule, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "test-rule":
+        try:
+            rule_doc = load_json_file(args.rule)
+            req_doc = load_json_file(args.requests)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            labels_doc = load_json_file(args.labels) if args.labels else None
+            result = backtest_rule(rule_doc, req_doc, hits_doc, labels=labels_doc)
+            if args.out is not None:
+                save_json_file(args.out, result)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule backtest failed: {exc}")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "approve-rule":
+        try:
+            rule_doc = load_json_file(args.rule)
+            updated = approve_rule(rule_doc, reviewer=args.reviewer, note=args.note, reject=args.reject)
+            out_path = args.out or args.rule
+            save_json_file(out_path, updated)
+        except (DetectionRuleError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule approval failed: {exc}")
+        print(json.dumps(updated, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "campaigns":
+        try:
+            req_docs = [load_json_file(p) for p in args.requests]
+            hit_docs = [load_json_file(p) for p in (args.canary_hits or [])]
+            result = correlate_campaigns(
+                req_docs,
+                hit_docs,
+                min_jaccard=args.min_jaccard,
+                min_shared_paths=args.min_shared_paths,
+            )
+            if args.out is not None:
+                save_json_file(args.out, result)
+        except (CampaignError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Campaign correlation failed: {exc}")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "feedback-record":
+        try:
+            report_doc = load_json_file(args.report)
+            entry = record_feedback(
+                args.ledger,
+                report_doc,
+                claim_id=args.claim_id,
+                label=args.label,
+                analyst=args.analyst,
+                rule_id=args.rule_id,
+                notes=args.notes,
+            )
+        except (FeedbackError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Feedback recording failed: {exc}")
+        print(json.dumps(entry, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "feedback-summary":
+        try:
+            summary = summarize_feedback(
+                args.ledger,
+                fp_rate_threshold=args.fp_rate_threshold,
+                min_samples=args.min_samples,
+            )
+            if args.out is not None:
+                save_json_file(args.out, summary)
+        except (FeedbackError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Feedback summary failed: {exc}")
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "recommend":
+        try:
+            report_doc = load_json_file(args.report)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            camp_doc = load_json_file(args.campaigns) if args.campaigns else None
+            rec_doc = generate_recommendations(report_doc, canary_hits_doc=hits_doc, campaigns_doc=camp_doc)
+            if args.out is not None:
+                save_json_file(args.out, rec_doc)
+            if args.markdown_out is not None:
+                args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
+                args.markdown_out.write_text(render_recommendations_markdown(rec_doc), encoding="utf-8")
+        except (RecommendationError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Recommendation generation failed: {exc}")
+        print(json.dumps(rec_doc, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "explain-authscan":
+        try:
+            cur_doc = load_json_file(args.current)
+            base_doc = load_json_file(args.baseline) if args.baseline else None
+            diff_doc = explain_authscan_diff(
+                cur_doc,
+                base_doc,
+                min_severity=args.min_severity,
+                allowed_hosts=set(args.allow_host or []),
+            )
+            if args.out_json is not None:
+                save_json_file(args.out_json, diff_doc)
+            if args.out_md is not None:
+                args.out_md.parent.mkdir(parents=True, exist_ok=True)
+                args.out_md.write_text(render_pr_explanation_markdown(diff_doc), encoding="utf-8")
+        except (CIAuthscanError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Authscan explanation failed: {exc}")
+        print(json.dumps(diff_doc, indent=2, sort_keys=True))
+        if args.fail_on_new and diff_doc["status"] == "REGRESSION_DETECTED":
+            return EXIT_VERDICT_ABSTAINED
+        return EXIT_OK
 
     return EXIT_USAGE
 

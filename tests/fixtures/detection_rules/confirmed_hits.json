@@ -1,0 +1,16 @@
+{
+  "rows": [
+    {
+      "id": 9001,
+      "ts": "2026-12-20T01:00:05Z",
+      "surface": "decoy-mcp-json",
+      "issued_client": "aaaa1111",
+      "hit_client": "aaaa1111",
+      "delay_s": 2,
+      "valid": 1,
+      "token_prefix": "synthprefixaaaa",
+      "token_len": 32,
+      "observation_source": "CONFIG_URL_FOLLOWED"
+    }
+  ]
+}

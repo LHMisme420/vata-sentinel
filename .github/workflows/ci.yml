@@ -39,3 +39,21 @@ jobs:
           vata-sentinel verify-report
           demo_output/signed_investigation_report.json
           --pub examples/synthetic_incident/keys/operator.pub.json
+
+  mcp-siu-floor-gate:
+    # Fails closed if the declared mcp-siu floor drops below 0.28.1 or the
+    # synthetic clean / x-operator / x-lab-run cases (plus the invalid-token
+    # negative control) give wrong verdicts with the declared minimum or the
+    # latest mcp-siu. See scripts/check_siu_floor.py.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run mcp-siu floor regression gate
+        run: python3 scripts/check_siu_floor.py --work-dir "$RUNNER_TEMP/siu-floor-gate"

@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0.0",
+  "report_id": "RPT-REC-001",
+  "incident_id": "INC-REC-001",
+  "report_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "qualified_findings": [
+    {
+      "claim_id": "C-7001",
+      "claim": "Client 7777aaaa performed automated config-URL retrieval.",
+      "verdict": "SUPPORTED",
+      "evidence_ids": [
+        "EV-7001"
+      ],
+      "provenance": [
+        {
+          "evidence_id": "EV-7001",
+          "source_tool": "mcp-siu",
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "verification_status": "VERIFIED"
+        }
+      ],
+      "reasoning": "Confirmed automated decoy-mcp-json canary follow-up.",
+      "limitations": []
+    }
+  ]
+}

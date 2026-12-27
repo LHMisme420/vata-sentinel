@@ -1,0 +1,7 @@
+{
+  "schema_version": 3,
+  "target": "https://unauthorized.example.com/mcp",
+  "scan_mode": "auth",
+  "findings_count": 0,
+  "findings": []
+}

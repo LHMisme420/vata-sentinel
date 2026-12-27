@@ -46,8 +46,10 @@ jobs:
           name: sentinel-0.6.0-dist
           path: dist/
           if-no-files-found: error
+  mcp-siu-floor-gate:
+    uses: ./.github/workflows/release-floor-gate.yml
   publish-github:
-    needs: verify-and-build
+    needs: [verify-and-build, mcp-siu-floor-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write

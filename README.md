@@ -95,7 +95,7 @@ Exit code `0` means schema, canonical `report_sha256`, and Ed25519 `operator_sig
 pytest -v
 ```
 
-`mcp-siu` (>=0.28.0) and `mcp-authscan` (>=1.1.61) are optional platform integrations, available as the `platform` extra (`pip install "vata-sentinel[platform]"`). Sentinel loads them only from installed distributions in its own Python environment; source checkouts, `MCP_SIU_PATH` and `PYTHONPATH` are not used.
+`mcp-siu` (>=0.28.1) and `mcp-authscan` (>=1.1.61) are optional platform integrations, available as the `platform` extra (`pip install "vata-sentinel[platform]"`). Sentinel loads them only from installed distributions in its own Python environment; source checkouts, `MCP_SIU_PATH` and `PYTHONPATH` are not used.
 
 - Repository development install (`pip install -e ".[dev]"`) without those distributions: `44 passed, 41 skipped` at RC3. Tests that execute real installed mcp-siu skip, including the 11 tests that need the authoritative `mcp_authscan.verify` engine (>=1.1.61). A skipped test is not a passed test.
 - Clean isolated install of the RC3 wheels plus the RC3 `mcp-siu` 0.27.0 build (from `8874a203`; not the PyPI `0.27.0` release) and `mcp-authscan==1.1.61`, run outside the source tree: `85 passed, 0 skipped`.
@@ -194,3 +194,37 @@ conflicting reviews, inventory aliases, revocation, action-specific permissions
 or all possible evidence misbinding. The EXP-007 retrospective replay motivated
 this control; it does not establish production effectiveness. Existing
 investigation behavior and report verification remain unchanged.
+
+## Pre-deployment MCP auth scan (CI)
+
+`.github/workflows/mcp-predeploy-authscan.yml` runs on pull requests that change
+MCP configuration files, repository code (`src/**`, `scripts/**`, `pyproject.toml`),
+or the workflow itself, and can be called with `workflow_call`.
+
+- By default on pull requests (`scan_mode=static`), it runs `mcp-authscan`'s
+  local static source scanner against the repository's actual code and MCP
+  configuration, diffs the PR head against the PR base commit (or an explicit
+  `baseline_report_path`), and fails on new issues at or above `min_severity`.
+- Callers that supply a real server via `workflow_call` (`scan_mode: live`,
+  `target_url`, or `server_start_command`) retain full live loopback or
+  explicitly authorized-host scanning (with `scripts/ci_loopback_mcp_server.py`
+  available for local loopback test profiles).
+- `scripts/ci_predeploy_scan.py` runs `mcp-authscan` with `--contact`,
+  `--authorized-by`, `--auth-basis` (and `--allow-private` / `--allow-private-host`
+  in live mode) and fails closed (exit 2) on scanner usage errors, unreachable
+  targets (scanner exit 3), internal errors, scope refusals, and missing,
+  non-schema-3 or incomplete reports. Scanner exit 0, 1 (findings), and 5
+  (completed assessment with NOT_OBSERVED probes) are accepted when the report
+  is a completed schema-3 report; findings are then judged by
+  `vata-sentinel explain-authscan --fail-on-new`.
+- `.github/workflows/release-floor-gate.yml` is a reusable `workflow_call` gate
+  that blocks release publishing (`publish-github` needs `mcp-siu-floor-gate`)
+  if the `mcp-siu>=0.28.1` floor regresses.
+- A configured `baseline_report_path` that does not exist fails the job.
+- Workflow inputs reach shell steps only through environment variables.
+- The uploaded artifact contains only `authscan_diff.json` and
+  `pr_authscan_summary.md`, not the raw scanner report or scanner evidence.
+
+Observed locally with mcp-authscan 1.1.61: secure loopback server, scanner exit 5
+(`not_observed_present`, 0 findings), job exit 0; insecure loopback server,
+scanner exit 1 (3 HIGH findings including ZERO-AUTH), job exit 4.

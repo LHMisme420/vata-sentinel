@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "report_id": "RPT-SYNTH-RULE-002",
+  "incident_id": "INC-SYNTH-RULE-002",
+  "generated_at": "2026-12-20T00:00:00Z",
+  "agent_version": "0.6.0",
+  "llm_provider": "deterministic",
+  "report_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "qualified_findings": [
+    {
+      "claim_id": "C-9002",
+      "claim": "Client bbbb2222 performed automated config-URL retrieval.",
+      "verdict": "NOT_ESTABLISHED",
+      "evidence_ids": [
+        "EV-9002"
+      ],
+      "provenance": [],
+      "reasoning": "No valid canary follow-up observed.",
+      "limitations": []
+    }
+  ]
+}
