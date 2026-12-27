@@ -40,6 +40,7 @@ from vata_sentinel.detection_rules import (
 )
 from vata_sentinel.campaigns import CampaignError, correlate_campaigns
 from vata_sentinel.feedback import FeedbackError, record_feedback, summarize_feedback
+from vata_sentinel.recommendations import RecommendationError, generate_recommendations, render_recommendations_markdown
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -393,6 +394,13 @@ def main(argv: list[str] | None = None) -> int:
     fbs.add_argument("--min-samples", type=int, default=3, help="Minimum decided labels per rule before suggesting changes (default 3).")
     fbs.add_argument("--out", type=Path, default=None, help="Optional output path for summary JSON.")
 
+    rcmd = sub.add_parser("recommend", help="Generate advisory, evidence-backed response recommendations (never executes actions).")
+    rcmd.add_argument("--report", type=Path, required=True, help="Signed or unsigned investigation report JSON.")
+    rcmd.add_argument("--canary-hits", type=Path, default=None, help="Optional redacted canary hits JSON (flags AUTHORIZATION_TOKEN hits).")
+    rcmd.add_argument("--campaigns", type=Path, default=None, help="Optional campaign correlation JSON.")
+    rcmd.add_argument("--out", type=Path, default=None, help="Optional output path for recommendations JSON.")
+    rcmd.add_argument("--markdown-out", type=Path, default=None, help="Optional output path for recommendations Markdown.")
+
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
     ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
@@ -646,6 +654,22 @@ def main(argv: list[str] | None = None) -> int:
         except (FeedbackError, OSError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Feedback summary failed: {exc}")
         print(json.dumps(summary, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "recommend":
+        try:
+            report_doc = load_json_file(args.report)
+            hits_doc = load_json_file(args.canary_hits) if args.canary_hits else None
+            camp_doc = load_json_file(args.campaigns) if args.campaigns else None
+            rec_doc = generate_recommendations(report_doc, canary_hits_doc=hits_doc, campaigns_doc=camp_doc)
+            if args.out is not None:
+                save_json_file(args.out, rec_doc)
+            if args.markdown_out is not None:
+                args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
+                args.markdown_out.write_text(render_recommendations_markdown(rec_doc), encoding="utf-8")
+        except (RecommendationError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Recommendation generation failed: {exc}")
+        print(json.dumps(rec_doc, indent=2, sort_keys=True))
         return EXIT_OK
 
     return EXIT_USAGE

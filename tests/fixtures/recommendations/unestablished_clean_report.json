@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0.0",
+  "report_id": "RPT-REC-002",
+  "incident_id": "INC-REC-002",
+  "report_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "qualified_findings": [
+    {
+      "claim_id": "C-7002",
+      "claim": "Client 8888bbbb performed automated config-URL retrieval.",
+      "verdict": "NOT_ESTABLISHED",
+      "evidence_ids": [
+        "EV-7002"
+      ],
+      "provenance": [],
+      "reasoning": "No config-URL retrieval observed.",
+      "limitations": []
+    }
+  ]
+}
