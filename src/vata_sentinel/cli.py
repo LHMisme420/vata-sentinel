@@ -402,6 +402,13 @@ def main(argv: list[str] | None = None) -> int:
     rcmd.add_argument("--out", type=Path, default=None, help="Optional output path for recommendations JSON.")
     rcmd.add_argument("--markdown-out", type=Path, default=None, help="Optional output path for recommendations Markdown.")
 
+    sb = sub.add_parser(
+        "verify-skill-bundle",
+        help="Read-only check that a skill bundle matches its trusted signed manifest (provenance only).",
+    )
+    sb.add_argument("bundle", type=Path, help="Path to the skill bundle directory.")
+    sb.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+
     ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
     ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
     ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
@@ -681,6 +688,23 @@ def main(argv: list[str] | None = None) -> int:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Recommendation generation failed: {exc}")
         print(json.dumps(rec_doc, indent=2, sort_keys=True))
         return EXIT_OK
+
+    if args.cmd == "verify-skill-bundle":
+        from vata_sentinel.skill_provenance import check_skill_bundle
+
+        if not args.pub.is_file():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {args.pub}")
+        try:
+            keys = load_public_keys(args.pub)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {args.pub}: {exc}")
+        if not args.bundle.is_dir():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Skill bundle directory not found: {args.bundle}")
+        res = check_skill_bundle(args.bundle, keys)
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED}.get(
+            res["verdict"], EXIT_VERDICT_ABSTAINED
+        )
 
     if args.cmd == "explain-authscan":
         try:
