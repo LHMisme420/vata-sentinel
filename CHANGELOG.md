@@ -2,6 +2,16 @@
 
 All notable changes to VATA Sentinel are documented in this file.
 
+## [0.6.0] — 2026-12-27
+
+### Added
+- Optional trusted `--freshness-policy` for both action and override gates, with separate positive maximum ages for signed reviews and evidence observation timestamps.
+- Signed v2 review envelope with `evidence_observed_at`; configured policies reject missing, expired, future or unverified freshness evidence. Overrides recheck the policy after acquiring the ledger lock.
+- Receipts include the policy hash, age measurements and freshness status. Nine regression tests cover age boundaries, tampering, legacy behavior, invalid policies and override rechecks.
+
+### Limitations
+- The enforcement caller must require and pin the policy; legacy calls without one are explicitly labeled POLICY_NOT_CONFIGURED. A signed observation time is an attestation, not independent proof of source-clock accuracy or underlying telemetry truth. No ledger migration is needed. See [operator guidance](OVERRIDES.md).
+
 ## [0.5.0] — 2026-12-26
 
 ### Added

@@ -332,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("alert", type=Path, help="Trusted incident scope JSON.")
     gate.add_argument("review", type=Path, help="Independently signed decision-review JSON.")
     gate.add_argument("--pub", type=Path, required=True, help="Pinned reviewer public key JSON.")
+    gate.add_argument("--freshness-policy", type=Path, help="Trusted evidence freshness policy JSON.")
     gate.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
 
     init_overrides = sub.add_parser("init-override-ledger", help="Explicitly initialize single-use override state.")
@@ -349,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("pub", "override-pub", "access-pub", "ledger"):
         override.add_argument("--" + name, type=Path, required=True)
     override.add_argument("--access", type=Path)
+    override.add_argument("--freshness-policy", type=Path, help="Trusted evidence freshness policy JSON.")
     override.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN"])
 
     args = ap.parse_args(argv)
@@ -369,6 +371,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(override_metrics(args.ledger, rapid_seconds=args.rapid_seconds,
                 burst_count=args.burst_count, burst_window_seconds=args.burst_window_seconds), indent=2, sort_keys=True))
             return EXIT_OK
+        try:
+            freshness_policy = read_gate_json(args.freshness_policy) if args.freshness_policy else None
+        except (OSError, ValueError, TypeError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid freshness policy file.")
         digest = sha256()
         with args.evidence.open("rb") as stream:
             for chunk in iter(lambda: stream.read(65536), b""):
@@ -378,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
             read_gate_json(args.grant), read_gate_json(args.access) if args.access else None,
             digest.hexdigest(), read_gate_json(args.pub), read_gate_json(args.override_pub),
             read_gate_json(args.access_pub), args.ledger,
+            freshness_policy=freshness_policy,
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return {"ALLOW": EXIT_OK, "REVIEW_REQUIRED": EXIT_VERDICT_ABSTAINED,
@@ -393,11 +400,12 @@ def main(argv: list[str] | None = None) -> int:
             review = read_gate_json(args.review)
             # A single read of the configured pinned keyring, never an embedded key.
             keys = read_gate_json(args.pub)
+            freshness_policy = read_gate_json(args.freshness_policy) if args.freshness_policy else None
             if not keys or not all(isinstance(v, str) and v for v in keys.values()):
                 raise ValueError("Expected reviewer key_id to raw public key map")
         except (OSError, ValueError, TypeError):
             return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid gate input or reviewer key file.")
-        result = evaluate_action(alert, review, args.decision, keys)
+        result = evaluate_action(alert, review, args.decision, keys, freshness_policy=freshness_policy)
         print(json.dumps(result, indent=2, sort_keys=True))
         return {
             "ALLOW": EXIT_OK,
