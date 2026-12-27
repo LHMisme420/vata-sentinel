@@ -42,6 +42,23 @@ USABLE_EXITS = {0, 1, 5}
 DEFAULT_STATIC_EXCLUDES = (".git", "tests/fixtures")
 
 
+def resolve_scanner() -> tuple[str, str]:
+    """Choose the mcp-authscan executable and say where the choice came from.
+
+    An explicit AUTHSCAN_BIN always wins. Otherwise prefer an mcp-authscan
+    installed next to the running interpreter (the environment the CI job
+    installed), so an older mcp-authscan earlier on PATH cannot silently
+    replace it. Fall back to PATH only when the interpreter directory has none.
+    """
+    explicit = os.environ.get("AUTHSCAN_BIN", "").strip()
+    if explicit:
+        return explicit, "AUTHSCAN_BIN"
+    sibling = Path(sys.executable).parent / "mcp-authscan"
+    if sibling.is_file() and os.access(sibling, os.X_OK):
+        return str(sibling), "interpreter_dir"
+    return "mcp-authscan", "PATH"
+
+
 def write_status(path: Path, doc: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -58,8 +75,9 @@ def main() -> int:
     report = Path(os.environ.get("REPORT_PATH", "current_authscan.json"))
     evidence = Path(os.environ.get("EVIDENCE_DIR", str(report.parent / "evidence")))
     status_path = Path(os.environ.get("STATUS_PATH", str(report.parent / "scan_status.json")))
-    scanner = os.environ.get("AUTHSCAN_BIN", "mcp-authscan")
-    status: dict = {"scan_mode": mode, "report": str(report)}
+    scanner, scanner_source = resolve_scanner()
+    status: dict = {"scan_mode": mode, "report": str(report),
+                   "scanner": scanner, "scanner_source": scanner_source}
 
     def fail(reason: str) -> int:
         status["usable"] = False
