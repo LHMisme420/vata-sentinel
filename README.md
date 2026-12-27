@@ -220,6 +220,13 @@ or the workflow itself, and can be called with `workflow_call`.
 - `.github/workflows/release-floor-gate.yml` is a reusable `workflow_call` gate
   that blocks release publishing (`publish-github` needs `mcp-siu-floor-gate`)
   if the `mcp-siu>=0.28.1` floor regresses.
+- `.github/workflows/release.yml` is the reusable GitHub-only release workflow
+  (`workflow_call`, `workflow_dispatch`). `publish-github` needs both
+  `verify-and-build` (version match, full test suite, demo, report verification,
+  distribution checks) and `mcp-siu-floor-gate`. It refuses to replace an existing
+  tag or release and never publishes to PyPI. `.github/workflows/release-v0.7.0.yml`
+  calls it on pushes to `release/v0.7.0`; future releases can call it the same way
+  or dispatch it with `version`, `title` and `notes`.
 - A configured `baseline_report_path` that does not exist fails the job.
 - Workflow inputs reach shell steps only through environment variables.
 - The uploaded artifact contains only `authscan_diff.json` and

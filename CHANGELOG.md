@@ -17,6 +17,7 @@ All notable changes to VATA Sentinel are documented in this file.
 - Analyst feedback ledger, accuracy metrics, and advisory adjustment suggestions.
 - Evidence-backed advisory response recommendations (`RECOMMENDATION_ONLY`); canary hits from authorization tokens are flagged for separate review.
 - Pre-deployment mcp-authscan explainer (`vata-sentinel explain-authscan`) and reusable CI workflow. `scripts/ci_predeploy_scan.py` fails closed on scanner errors, unreachable targets, unusable reports and missing configured baselines; workflow artifacts contain only the explanation files.
+- Reusable GitHub release workflow `.github/workflows/release.yml` (`workflow_call` and `workflow_dispatch`), called by `.github/workflows/release-v0.7.0.yml` on pushes to `release/v0.7.0`. Publishing a GitHub release requires the full test suite, the demo and report verification, distribution checks, and the mcp-siu floor gate to pass, and the installed version must equal the requested version. It refuses to replace an existing tag or release and does not publish to PyPI. The one-time `release-v0.6.0.yml` is unchanged.
 
 ## [0.6.0] — 2026-12-27
 
