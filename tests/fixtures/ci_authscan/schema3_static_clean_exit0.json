@@ -1,0 +1,83 @@
+{
+  "surface_drift": null,
+  "probes": [],
+  "target": "fixtures/clean_app",
+  "scan_mode": "SOURCE_CODE_ASSESSMENT",
+  "discovery_status": null,
+  "probe_set_version": "2026.12.16.2",
+  "description_probe": null,
+  "severity_calibration_version": null,
+  "owasp_mapping_version": "2026.11.28.1",
+  "findings_count": 0,
+  "findings": [],
+  "authorization": {
+    "authorized_by": "VATA CI",
+    "date": "2026-12-27",
+    "basis": "local repository static scan fixture",
+    "contact": "ci@example.com",
+    "assessed_by": "Leroy H. Mason"
+  },
+  "probes_declared": 0,
+  "probes_reached": 0,
+  "counts": {
+    "in_scope": 0,
+    "attempted": 0,
+    "PASS": 0,
+    "FAIL": 0,
+    "NOT_OBSERVED": 0,
+    "EXCLUDED": 0,
+    "NOT_IMPLEMENTED": 0
+  },
+  "coverage": null,
+  "completed": true,
+  "not_implemented": [],
+  "excluded": [],
+  "scope": "OAuth authorization server configuration for fixtures/clean_app",
+  "scope_private_host": null,
+  "not_tested": [
+    "Live OAuth flows and endpoint behavior",
+    "Runtime configuration and deployment settings",
+    "Infrastructure setup (TLS, CORS, reverse proxies, WAF)",
+    "Dependency versions at runtime",
+    "Environment secrets and credentials",
+    "Network-level access controls",
+    "What the deployed service actually does vs. code"
+  ],
+  "content_observed": {},
+  "exit_contract": "2026.11.02.4",
+  "hash_scheme": "verdict-v4",
+  "run_started_at": "2026-12-27T16:19:05+00:00",
+  "fail_on": "high",
+  "schema_version": 3,
+  "status": "completed",
+  "total_checks": 0,
+  "exit_condition": "below_threshold",
+  "exit_code": 0,
+  "severity_counts": {
+    "CRITICAL": 0,
+    "HIGH": 0,
+    "MEDIUM": 0,
+    "LOW": 0,
+    "INFO": 0
+  },
+  "report_hash": "97a8e84f4464db495f2f9d7e25a8185803de88299357facb9ce2c081d98bb483",
+  "hash_covers": [
+    "coverage",
+    "findings",
+    "findings_count",
+    "hash_scheme",
+    "probe_set_version",
+    "probes",
+    "severity_counts",
+    "status",
+    "target",
+    "total_checks"
+  ],
+  "evidence_hash_scheme": "probe-evidence-v1",
+  "evidence_hash": "76c69c531661afa5488b03ca3ee553540b23081a8770a170b393905ab4f399b9",
+  "client_registration": [],
+  "tools_digest": {
+    "captured": false,
+    "reason": "target is not an HTTP endpoint"
+  }
+}
