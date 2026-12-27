@@ -1,0 +1,22 @@
+{
+  "rows": [
+    {
+      "id": 9101,
+      "ts": "2026-12-22T01:00:06Z",
+      "surface": "decoy-mcp-json",
+      "hit_client": "1111aaaa",
+      "issued_client": "1111aaaa",
+      "valid": 1,
+      "observation_source": "CONFIG_URL_FOLLOWED"
+    },
+    {
+      "id": 9102,
+      "ts": "2026-12-24T09:00:07Z",
+      "surface": "decoy-mcp-json",
+      "hit_client": "2222bbbb",
+      "issued_client": "2222bbbb",
+      "valid": 1,
+      "observation_source": "CONFIG_URL_FOLLOWED"
+    }
+  ]
+}

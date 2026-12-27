@@ -38,6 +38,7 @@ from vata_sentinel.detection_rules import (
     load_json_file,
     save_json_file,
 )
+from vata_sentinel.campaigns import CampaignError, correlate_campaigns
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -369,6 +370,13 @@ def main(argv: list[str] | None = None) -> int:
     tr.add_argument("--labels", type=Path, default=None, help="Optional JSON mapping client_id -> bool ground truth.")
     tr.add_argument("--out", type=Path, default=None, help="Optional output path for the backtest report JSON.")
 
+    cp = sub.add_parser("campaigns", help="Correlate clients and days into behavioral campaigns by shared request patterns.")
+    cp.add_argument("--requests", type=Path, action="append", required=True, help="Redacted requests snapshot JSON (repeatable).")
+    cp.add_argument("--canary-hits", type=Path, action="append", default=None, help="Optional redacted canary hits JSON (repeatable).")
+    cp.add_argument("--min-jaccard", type=float, default=0.5, help="Minimum pairwise path Jaccard similarity (default 0.5).")
+    cp.add_argument("--min-shared-paths", type=int, default=3, help="Minimum shared request paths to link clients (default 3).")
+    cp.add_argument("--out", type=Path, default=None, help="Optional output path for campaign correlation JSON.")
+
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
     ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
@@ -574,6 +582,23 @@ def main(argv: list[str] | None = None) -> int:
         except (DetectionRuleError, OSError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Rule approval failed: {exc}")
         print(json.dumps(updated, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "campaigns":
+        try:
+            req_docs = [load_json_file(p) for p in args.requests]
+            hit_docs = [load_json_file(p) for p in (args.canary_hits or [])]
+            result = correlate_campaigns(
+                req_docs,
+                hit_docs,
+                min_jaccard=args.min_jaccard,
+                min_shared_paths=args.min_shared_paths,
+            )
+            if args.out is not None:
+                save_json_file(args.out, result)
+        except (CampaignError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Campaign correlation failed: {exc}")
+        print(json.dumps(result, indent=2, sort_keys=True))
         return EXIT_OK
 
     return EXIT_USAGE
