@@ -39,6 +39,7 @@ from vata_sentinel.detection_rules import (
     save_json_file,
 )
 from vata_sentinel.campaigns import CampaignError, correlate_campaigns
+from vata_sentinel.feedback import FeedbackError, record_feedback, summarize_feedback
 from vata_sentinel.security import SecurityBoundaryError, TargetAuthorizationPolicy, sanitize_sensitive_text
 
 EXIT_OK = 0
@@ -377,6 +378,21 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--min-shared-paths", type=int, default=3, help="Minimum shared request paths to link clients (default 3).")
     cp.add_argument("--out", type=Path, default=None, help="Optional output path for campaign correlation JSON.")
 
+    fbr = sub.add_parser("feedback-record", help="Record an analyst true_positive/false_positive/uncertain label for a finding.")
+    fbr.add_argument("--ledger", type=Path, required=True, help="Append-only JSONL feedback ledger path.")
+    fbr.add_argument("--report", type=Path, required=True, help="Investigation report JSON containing the claim.")
+    fbr.add_argument("--claim-id", required=True, help="Claim ID (e.g. C-2745) to label.")
+    fbr.add_argument("--label", required=True, choices=["true_positive", "false_positive", "uncertain"], help="Analyst verdict.")
+    fbr.add_argument("--analyst", required=True, help="Analyst identifier.")
+    fbr.add_argument("--rule-id", default=None, help="Optional detection rule ID associated with this finding.")
+    fbr.add_argument("--notes", default="", help="Optional analyst notes.")
+
+    fbs = sub.add_parser("feedback-summary", help="Measure accuracy from the analyst feedback ledger and suggest advisory adjustments.")
+    fbs.add_argument("--ledger", type=Path, required=True, help="Append-only JSONL feedback ledger path.")
+    fbs.add_argument("--fp-rate-threshold", type=float, default=0.25, help="False-positive rate threshold for suggestions (default 0.25).")
+    fbs.add_argument("--min-samples", type=int, default=3, help="Minimum decided labels per rule before suggesting changes (default 3).")
+    fbs.add_argument("--out", type=Path, default=None, help="Optional output path for summary JSON.")
+
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
     ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
@@ -599,6 +615,37 @@ def main(argv: list[str] | None = None) -> int:
         except (CampaignError, OSError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Campaign correlation failed: {exc}")
         print(json.dumps(result, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "feedback-record":
+        try:
+            report_doc = load_json_file(args.report)
+            entry = record_feedback(
+                args.ledger,
+                report_doc,
+                claim_id=args.claim_id,
+                label=args.label,
+                analyst=args.analyst,
+                rule_id=args.rule_id,
+                notes=args.notes,
+            )
+        except (FeedbackError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Feedback recording failed: {exc}")
+        print(json.dumps(entry, indent=2, sort_keys=True))
+        return EXIT_OK
+
+    if args.cmd == "feedback-summary":
+        try:
+            summary = summarize_feedback(
+                args.ledger,
+                fp_rate_threshold=args.fp_rate_threshold,
+                min_samples=args.min_samples,
+            )
+            if args.out is not None:
+                save_json_file(args.out, summary)
+        except (FeedbackError, OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Feedback summary failed: {exc}")
+        print(json.dumps(summary, indent=2, sort_keys=True))
         return EXIT_OK
 
     return EXIT_USAGE
