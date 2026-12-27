@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -236,31 +237,35 @@ def _gate_static(tmp_path: Path, target_path: Path, **extra: str) -> tuple[int, 
 
 
 def test_gate_static_clean_and_vulnerable_dirs_and_missing_path(tmp_path: Path):
-    clean_dir = tmp_path / "clean_dir"
-    clean_dir.mkdir()
-    (clean_dir / "handler.py").write_text("def ok(x: str) -> str:\n    return x\n", encoding="utf-8")
-    rc_clean, st_clean = _gate_static(tmp_path / "run_clean", clean_dir)
-    assert rc_clean == 0
-    assert st_clean["usable"] is True
-    assert st_clean["findings_count"] == 0
+    # Use a neutral temp directory without "test_" in the path so mcp-authscan's
+    # default test-path exclusion does not skip the synthetic application files.
+    with tempfile.TemporaryDirectory(prefix="vata_static_app_") as td:
+        base = Path(td)
+        clean_dir = base / "clean_app"
+        clean_dir.mkdir()
+        (clean_dir / "mcp_handler.py").write_text("def ok(x: str) -> str:\n    return x\n", encoding="utf-8")
+        rc_clean, st_clean = _gate_static(tmp_path / "run_clean", clean_dir)
+        assert rc_clean == 0
+        assert st_clean["usable"] is True
+        assert st_clean["findings_count"] == 0
 
-    vuln_dir = tmp_path / "vuln_dir"
-    vuln_dir.mkdir()
-    (vuln_dir / "handler.py").write_text(
-        "import urllib.request\ndef fetch(u: str) -> bytes:\n    return urllib.request.urlopen(u).read()\n",
-        encoding="utf-8",
-    )
-    rc_vuln, st_vuln = _gate_static(tmp_path / "run_vuln", vuln_dir)
-    assert rc_vuln == 0
-    assert st_vuln["usable"] is True
-    assert st_vuln["findings_count"] >= 1
-    report = json.loads((tmp_path / "run_vuln" / "static_report.json").read_text(encoding="utf-8"))
-    diff = explain_authscan_diff(report, min_severity="MEDIUM")
-    assert diff["status"] == "REGRESSION_DETECTED"
+        vuln_dir = base / "vuln_app"
+        vuln_dir.mkdir()
+        (vuln_dir / "mcp_handler.py").write_text(
+            "import urllib.request\ndef fetch(user_url: str) -> bytes:\n    return urllib.request.urlopen(user_url).read()\n",
+            encoding="utf-8",
+        )
+        rc_vuln, st_vuln = _gate_static(tmp_path / "run_vuln", vuln_dir)
+        assert rc_vuln == 0
+        assert st_vuln["usable"] is True
+        assert st_vuln["findings_count"] >= 1
+        report = json.loads((tmp_path / "run_vuln" / "static_report.json").read_text(encoding="utf-8"))
+        diff = explain_authscan_diff(report, min_severity="MEDIUM")
+        assert diff["status"] == "REGRESSION_DETECTED"
 
-    rc_missing, st_missing = _gate_static(tmp_path / "run_missing", tmp_path / "does_not_exist")
-    assert rc_missing == 2
-    assert st_missing["usable"] is False
+        rc_missing, st_missing = _gate_static(tmp_path / "run_missing", base / "does_not_exist")
+        assert rc_missing == 2
+        assert st_missing["usable"] is False
 
 
 def test_gate_fails_closed_on_unreachable_loopback_target(tmp_path: Path):
