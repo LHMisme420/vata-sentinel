@@ -485,6 +485,36 @@ def main(argv: list[str] | None = None) -> int:
     xs.add_argument("document", type=Path, help="Investigation report or explain-authscan diff JSON.")
     xs.add_argument("--out", type=Path, required=True, help="Output path for the SARIF file.")
 
+    wv = sub.add_parser("verify-change", help="Independently verify an engineering agent's change against a brief.")
+    wv.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wv.add_argument("--brief", type=Path, required=True, help="Research brief JSON with acceptance criteria.")
+    wv.add_argument("--change", type=Path, required=True, help="Proposed change JSON with the engineer's claims.")
+    wv.add_argument("--observation", type=Path, action="append", default=[], help="Signed observer measurement JSON (repeatable).")
+    wv.add_argument("--sign-key", type=Path, required=True, help="Verifier Ed25519 private key.")
+    wv.add_argument("--key-id", required=True, help="Verifier key_id.")
+    wv.add_argument("--out", type=Path, required=True, help="Output path for the signed verification report.")
+
+    wo = sub.add_parser("sign-observation", help="Sign an observer's measurement of a change.")
+    wo.add_argument("observation", type=Path, help="Unsigned observation JSON.")
+    wo.add_argument("--sign-key", type=Path, required=True, help="Observer Ed25519 private key.")
+    wo.add_argument("--key-id", required=True, help="Observer key_id.")
+    wo.add_argument("--out", type=Path, required=True, help="Output path for the signed observation.")
+
+    wa = sub.add_parser("approve-change", help="Sign the human approver's approval of a verified change.")
+    wa.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wa.add_argument("--report", type=Path, required=True, help="Verification report from verify-change.")
+    wa.add_argument("--change", type=Path, required=True, help="The change being approved.")
+    wa.add_argument("--approver", required=True, help="Name of the person approving.")
+    wa.add_argument("--sign-key", type=Path, required=True, help="Approver Ed25519 private key.")
+    wa.add_argument("--key-id", required=True, help="Approver key_id.")
+    wa.add_argument("--out", type=Path, required=True, help="Output path for the signed approval.")
+
+    wc = sub.add_parser("check-approval", help="Check that the human approver approved this exact verified change.")
+    wc.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wc.add_argument("--report", type=Path, required=True, help="Verification report from verify-change.")
+    wc.add_argument("--change", type=Path, required=True, help="The change to release.")
+    wc.add_argument("--approval", type=Path, default=None, help="Signed approval. Missing means not approved.")
+
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
     ar.add_argument("--reviewer", required=True, help="Name or identifier of the human reviewer.")
@@ -802,6 +832,9 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_VERDICT_ABSTAINED
         return EXIT_OK
 
+    if args.cmd in ("verify-change", "sign-observation", "approve-change", "check-approval"):
+        return _run_workflow(args)
+
     if args.cmd == "keygen":
         return _run_keygen(args.out_dir, args.key_id)
 
@@ -831,6 +864,66 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     return EXIT_USAGE
+
+
+def _run_workflow(args: argparse.Namespace) -> int:
+    from vata_sentinel import agent_workflow as wf
+    from vata_sentinel.applicability import read_gate_json
+    from vata_sentinel.reporting import sign_report
+
+    def load(path: Path) -> dict[str, Any]:
+        try:
+            return read_gate_json(path)
+        except (OSError, ValueError) as exc:
+            raise wf.WorkflowError(f"Cannot read {path}: {type(exc).__name__}") from None
+
+    def key() -> str:
+        try:
+            return args.sign_key.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            raise wf.WorkflowError(f"Cannot read signing key {args.sign_key}.") from None
+
+    try:
+        if args.cmd == "sign-observation":
+            obs = wf._require(load(args.observation), wf.OBSERVATION_SCHEMA,
+                              {"task_id": str, "revision": str, "observed": dict}, "Observation")
+            save_json_file(args.out, sign_report(obs, key(), args.key_id))
+            print(json.dumps({"written": str(args.out)}))
+            return EXIT_OK
+        policy = load(args.policy)
+        change = load(args.change)
+        if args.cmd == "verify-change":
+            res = wf.verify_change(policy, load(args.brief), change, [load(p) for p in args.observation],
+                                   key(), args.key_id)
+            save_json_file(args.out, res["report"])
+            verdicts = {f["claim_id"]: f["verdict"] for f in res["report"]["qualified_findings"]}
+            print(json.dumps({"status": res["status"], "approved": False, "report": str(args.out),
+                              "verdicts": verdicts}, indent=2, sort_keys=True))
+            return EXIT_OK if res["status"] == wf.AWAITING else _strict_verdict_exit_code(res["report"]) or EXIT_VERDICT_ABSTAINED
+        report = load(args.report)
+        if args.cmd == "approve-change":
+            keys = wf.load_policy(policy)
+            if args.key_id not in keys["approver"]:
+                raise wf.WorkflowError("The approver key is not listed in the policy.")
+            if not args.approver.strip():
+                raise wf.WorkflowError("--approver must not be empty.")
+            pre = wf.check_approval(policy, report, None, change)
+            if pre["reason"] != "APPROVAL_MISSING":
+                print(json.dumps(pre, indent=2, sort_keys=True))
+                return EXIT_VERIFICATION_FAILED
+            approval = wf.sign_approval(report, args.approver.strip(), key(), args.key_id)
+            res = wf.check_approval(policy, report, approval, change)
+            if res["approved"]:
+                save_json_file(args.out, approval)
+        else:
+            approval = load(args.approval) if args.approval is not None else None
+            res = wf.check_approval(policy, report, approval, change)
+    except (ValueError, OSError) as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Workflow step failed: {exc}")
+    print(json.dumps(res, indent=2, sort_keys=True))
+    if res["approved"]:
+        return EXIT_OK
+    return EXIT_VERDICT_ABSTAINED if res["reason"] == "APPROVAL_MISSING" else EXIT_VERIFICATION_FAILED
 
 
 def _run_keygen(out_dir: Path, key_id: str) -> int:
