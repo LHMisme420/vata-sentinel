@@ -8,7 +8,14 @@
 
 VATA Sentinel takes the evidence you already have about an MCP or AI agent incident, such as scanner reports, traffic logs and canary hits, and decides what that evidence actually supports. Every claim ends up `SUPPORTED`, `CONTRADICTED` or `NOT_ESTABLISHED`, with the evidence behind it and its limitations. The result is a signed report that anyone holding your public key can verify.
 
-It is a read-only command-line tool. It does not block traffic or take actions for you.
+The command-line tool is read-only. It does not block traffic or take actions for you.
+
+## GitHub Action and command-line tool
+
+This repository contains two related but different tools:
+
+- **GitHub Action** ([VATA Sentinel MCP Pre-Deployment Check](https://github.com/marketplace/actions/vata-sentinel-mcp-pre-deployment-check)): runs MCP AuthScan in gate mode. It statically scans a repository for MCP and auth issues, compares the result with a baseline (the pull request base commit, or a report you supply), and fails the step when there are new findings. It writes a JSON diff, a Markdown summary and a SARIF file. It does not weigh incident evidence and does not produce a signed report. See [GitHub Action](docs/INTEGRATIONS.md#github-action) for usage.
+- **Command-line tool** (`investigate`, `verify` and the other commands below): the evidence engine. It weighs the evidence about an incident, marks each claim `SUPPORTED`, `CONTRADICTED` or `NOT_ESTABLISHED`, and can emit an Ed25519-signed report.
 
 ## Quickstart
 
