@@ -12,16 +12,16 @@ It is a read-only command-line tool. It does not block traffic or take actions f
 
 ## Quickstart
 
-Requires Python 3.11 or newer and Git.
+Requires Python 3.11 or newer.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install "vata-sentinel[platform] @ git+https://github.com/LHMisme420/vata-sentinel.git"
+python3 -m pip install "vata-sentinel[platform]>=0.8.0"
 vata-sentinel --version
 ```
 
-This installs from the same repository as this README, so every command below is available. The PyPI release can lag behind the repository. To pin a release, append `@` and a tag or commit SHA to the URL, and follow the README at that tag.
+This installs 0.8.0 or later from PyPI, which includes every command below. To pin an exact release, use `==` with that version, or install a GitHub release wheel after checking its `SHA256SUMS`.
 
 The `platform` extra installs [MCP-SIU](https://github.com/LHMisme420/mcp-siu) and [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan), which analyze traffic and verify scanner reports. Without it, claims that depend on them stay `NOT_ESTABLISHED`.
 
@@ -229,9 +229,7 @@ or the workflow itself, and can be called with `workflow_call`. Callers in other
   (`workflow_call`, `workflow_dispatch`). `publish-github` needs both
   `verify-and-build` (version match, full test suite, demo, report verification,
   distribution checks) and `mcp-siu-floor-gate`. It refuses to replace an existing
-  tag or release and never publishes to PyPI. `.github/workflows/release-v0.7.0.yml`
-  calls it on pushes to `release/v0.7.0`; future releases can call it the same way
-  or dispatch it with `version`, `title` and `notes`.
+  tag or release and never publishes to PyPI. A version-specific caller workflow can run it on a release branch push, or it can be dispatched with `version`, `title` and `notes`.
 - A configured `baseline_report_path` that does not exist fails the job.
 - Workflow inputs reach shell steps only through environment variables.
 - The uploaded artifact contains only `authscan_diff.json` and
