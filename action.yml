@@ -1,0 +1,78 @@
+name: VATA Sentinel MCP Pre-Deployment Check
+description: Statically scan a repository for MCP and auth issues and fail on new findings
+author: Leroy H. Mason
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  target_path:
+    description: Directory inside the checkout to scan
+    required: false
+    default: "."
+  min_severity:
+    description: Minimum severity of new findings that fails the step (INFO, LOW, MEDIUM, HIGH, CRITICAL)
+    required: false
+    default: MEDIUM
+  baseline_report_path:
+    description: Optional mcp-authscan JSON report to compare against. Defaults to the pull request base commit.
+    required: false
+    default: ""
+  output_dir:
+    description: Directory for authscan_diff.json, pr_authscan_summary.md and authscan_diff.sarif. Defaults to a folder in the runner temp directory.
+    required: false
+    default: ""
+  fail_on_new:
+    description: Set to false to report new findings without failing the step
+    required: false
+    default: "true"
+
+outputs:
+  exit_code:
+    description: Exit code of the check (0 pass, 4 new blocking findings)
+    value: ${{ steps.scan.outputs.exit_code }}
+  sarif_path:
+    description: Path of the SARIF file
+    value: ${{ steps.scan.outputs.sarif_path }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+    - name: Install VATA Sentinel
+      shell: bash
+      env:
+        VATA_HOME: ${{ github.action_path }}
+      run: |
+        python3 -m venv "$RUNNER_TEMP/vata-action-venv"
+        rm -rf "$RUNNER_TEMP/vata-action-src"
+        mkdir -p "$RUNNER_TEMP/vata-action-src"
+        tar -C "$VATA_HOME" --exclude=.git --exclude=.venv --exclude='*.egg-info' --exclude=build --exclude=dist -cf - . | tar -C "$RUNNER_TEMP/vata-action-src" -xf -
+        "$RUNNER_TEMP/vata-action-venv/bin/python3" -m pip install --quiet "$RUNNER_TEMP/vata-action-src[platform]"
+    - name: Scan and explain
+      id: scan
+      shell: bash
+      env:
+        TARGET_PATH: ${{ inputs.target_path }}
+        MIN_SEVERITY: ${{ inputs.min_severity }}
+        BASELINE_PATH: ${{ inputs.baseline_report_path }}
+        OUTPUT_DIR: ${{ inputs.output_dir }}
+        FAIL_ON_NEW: ${{ inputs.fail_on_new }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        if [ -z "$OUTPUT_DIR" ]; then
+          export OUTPUT_DIR="$RUNNER_TEMP/vata-output"
+        fi
+        set +e
+        "$RUNNER_TEMP/vata-action-venv/bin/python3" "$RUNNER_TEMP/vata-action-src/scripts/ci_action_scan.py"
+        RC=$?
+        set -e
+        echo "exit_code=$RC" >> "$GITHUB_OUTPUT"
+        echo "sarif_path=$OUTPUT_DIR/authscan_diff.sarif" >> "$GITHUB_OUTPUT"
+        if [ "$RC" -eq 4 ] && [ "$FAIL_ON_NEW" = "false" ]; then
+          echo "::warning::VATA Sentinel found new MCP or auth findings; see the job summary."
+          exit 0
+        fi
+        exit "$RC"

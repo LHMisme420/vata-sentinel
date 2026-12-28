@@ -73,6 +73,11 @@ on:
         required: false
         type: string
         default: "MEDIUM"
+      vata_ref:
+        description: "Required from other repositories: the LHMisme420/vata-sentinel commit SHA or tag to install"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -102,9 +107,23 @@ jobs:
           python-version: "3.13"
 
       - name: Install VATA Sentinel with platform scanners
+        env:
+          VATA_REF: ${{ inputs.vata_ref || '' }}
         run: |
           python3 -m pip install --upgrade pip
-          pip install -e ".[platform]"
+          if [ -n "$VATA_REF" ]; then
+            VATA_HOME="$RUNNER_TEMP/vata-sentinel-src"
+            git init -q "$VATA_HOME"
+            git -C "$VATA_HOME" fetch -q --depth 1 https://github.com/LHMisme420/vata-sentinel.git "$VATA_REF"
+            git -C "$VATA_HOME" checkout -q --detach FETCH_HEAD
+          elif [ -f scripts/ci_predeploy_scan.py ] && [ -f src/vata_sentinel/__init__.py ]; then
+            VATA_HOME="$PWD"
+          else
+            echo "Set the vata_ref input to a LHMisme420/vata-sentinel commit SHA or tag when calling this workflow from another repository." >&2
+            exit 2
+          fi
+          echo "VATA_HOME=$VATA_HOME" >> "$GITHUB_ENV"
+          pip install -e "$VATA_HOME[platform]"
 
       - name: Check configured baseline exists
         run: |
@@ -138,7 +157,7 @@ jobs:
               cmd = ["bash", "-lc", custom]
           else:
               port = urlparse(target).port or 18771
-              cmd = ["python3", "scripts/ci_loopback_mcp_server.py", "--profile", os.environ.get("SERVER_PROFILE") or "secure", "--port", str(port)]
+              cmd = ["python3", os.path.join(os.environ["VATA_HOME"], "scripts/ci_loopback_mcp_server.py"), "--profile", os.environ.get("SERVER_PROFILE") or "secure", "--port", str(port)]
           p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
           with open(os.environ["RUNNER_TEMP"] + "/mcp-test-server.pid", "w") as fh:
               fh.write(str(p.pid))
@@ -173,7 +192,7 @@ jobs:
           BASE_TREE="$RUNNER_TEMP/vata-base-tree"
           git worktree add --detach "$BASE_TREE" "$PR_BASE_SHA"
           set +e
-          TARGET_PATH="$BASE_TREE/$TARGET_PATH" python3 scripts/ci_predeploy_scan.py
+          TARGET_PATH="$BASE_TREE/$TARGET_PATH" python3 "$VATA_HOME/scripts/ci_predeploy_scan.py"
           BASE_RC=$?
           set -e
           if [ -d "$BASE_TREE" ]; then git worktree remove --force "$BASE_TREE"; fi
@@ -189,7 +208,7 @@ jobs:
           if [ "$SCAN_MODE" = "live" ] && [ -z "$TARGET_URL" ]; then
             export TARGET_URL="http://127.0.0.1:18771/mcp"
           fi
-          python3 scripts/ci_predeploy_scan.py
+          python3 "$VATA_HOME/scripts/ci_predeploy_scan.py"
 
       - name: Explain new authentication issues with VATA Sentinel
         run: |
