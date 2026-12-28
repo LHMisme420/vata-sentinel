@@ -1,3 +1,5 @@
+> Historical notes from the 0.2.0 release candidate. See [CHANGELOG.md](../CHANGELOG.md) for current releases.
+
 # VATA Platform Release Notes — v0.2.0-rc3 (Private Release Candidate 3)
 
 **Release Candidate Date:** 2026-12-22 (America/New_York)  

@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from vata_sentinel import __version__
 from vata_sentinel.llm import DeterministicDemoProvider, GrokLLMProvider
 from vata_sentinel.models import InvestigationBudget, InvestigationClaim
 from vata_sentinel.orchestrator import InvestigationBrief, InvestigationOrchestrator
@@ -307,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="vata-sentinel",
         description="VATA Sentinel: Autonomous AI security investigation agent for MCP security events.",
     )
+    ap.add_argument("--version", action="version", version=f"vata-sentinel {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     inv = sub.add_parser("investigate", help="Run an investigation from an incident manifest JSON.")
@@ -449,6 +451,19 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--with-marketplace", action="store_true",
                     help="Also report advisory skills.sh data; it never changes the verdict.")
 
+    sd = sub.add_parser("diff-skills-sh",
+                        help="Read-only line-by-line diff between a reviewed skills.sh skill and its current files.")
+    _skills_sh_common(sd)
+    sd.add_argument("--record", type=Path, default=None, help="Signed audit record. Missing means NOT_ESTABLISHED.")
+    sd.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+    dcand = sd.add_mutually_exclusive_group()
+    dcand.add_argument("--skill-dir", type=Path, default=None, help="Compare this local installed skill directory.")
+    dcand.add_argument("--ref", default=None, help="Compare the GitHub files at this ref (default HEAD).")
+    sd.add_argument("--reviewed-dir", type=Path, default=None,
+                    help="Local copy of the reviewed files. Each file must match the signed record.")
+    sd.add_argument("--context", type=int, default=3, help="Lines of context around changes (0-50, default 3).")
+    sd.add_argument("--format", choices=["json", "text"], default="json", help="Output format (default json).")
+
     ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
     ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
     ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
@@ -457,6 +472,48 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--fail-on-new", action="store_true", help="Exit with code 4 when new blocking findings are detected.")
     ea.add_argument("--out-json", type=Path, default=None, help="Optional output path for diff JSON.")
     ea.add_argument("--out-md", type=Path, default=None, help="Optional output path for PR-ready Markdown explanation.")
+    ea.add_argument("--out-sarif", type=Path, default=None, help="Optional output path for a SARIF 2.1.0 view of new findings.")
+
+    kg = sub.add_parser("keygen", help="Create a new Ed25519 signing key and matching public keyring file.")
+    kg.add_argument("--out-dir", type=Path, required=True, help="Directory for operator.key and operator.pub.json.")
+    kg.add_argument("--key-id", required=True, help="Identifier for the new key.")
+
+    xd = sub.add_parser("export-demo", help="Copy the bundled synthetic incident dataset to a new directory.")
+    xd.add_argument("--out-dir", type=Path, required=True, help="New or empty directory for the dataset.")
+
+    xs = sub.add_parser("export-sarif", help="Export an investigation report or explain-authscan diff as SARIF 2.1.0.")
+    xs.add_argument("document", type=Path, help="Investigation report or explain-authscan diff JSON.")
+    xs.add_argument("--out", type=Path, required=True, help="Output path for the SARIF file.")
+
+    wv = sub.add_parser("verify-change", help="Independently verify an engineering agent's change against a brief.")
+    wv.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wv.add_argument("--brief", type=Path, required=True, help="Research brief JSON with acceptance criteria.")
+    wv.add_argument("--change", type=Path, required=True, help="Proposed change JSON with the engineer's claims.")
+    wv.add_argument("--observation", type=Path, action="append", default=[], help="Signed observer measurement JSON (repeatable).")
+    wv.add_argument("--sign-key", type=Path, required=True, help="Verifier Ed25519 private key.")
+    wv.add_argument("--key-id", required=True, help="Verifier key_id.")
+    wv.add_argument("--out", type=Path, required=True, help="Output path for the signed verification report.")
+
+    wo = sub.add_parser("sign-observation", help="Sign an observer's measurement of a change.")
+    wo.add_argument("observation", type=Path, help="Unsigned observation JSON.")
+    wo.add_argument("--sign-key", type=Path, required=True, help="Observer Ed25519 private key.")
+    wo.add_argument("--key-id", required=True, help="Observer key_id.")
+    wo.add_argument("--out", type=Path, required=True, help="Output path for the signed observation.")
+
+    wa = sub.add_parser("approve-change", help="Sign the human approver's approval of a verified change.")
+    wa.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wa.add_argument("--report", type=Path, required=True, help="Verification report from verify-change.")
+    wa.add_argument("--change", type=Path, required=True, help="The change being approved.")
+    wa.add_argument("--approver", required=True, help="Name of the person approving.")
+    wa.add_argument("--sign-key", type=Path, required=True, help="Approver Ed25519 private key.")
+    wa.add_argument("--key-id", required=True, help="Approver key_id.")
+    wa.add_argument("--out", type=Path, required=True, help="Output path for the signed approval.")
+
+    wc = sub.add_parser("check-approval", help="Check that the human approver approved this exact verified change.")
+    wc.add_argument("--policy", type=Path, required=True, help="Operator-held workflow key policy JSON.")
+    wc.add_argument("--report", type=Path, required=True, help="Verification report from verify-change.")
+    wc.add_argument("--change", type=Path, required=True, help="The change to release.")
+    wc.add_argument("--approval", type=Path, default=None, help="Signed approval. Missing means not approved.")
 
     ar = sub.add_parser("approve-rule", help="Explicitly approve or reject a drafted detection rule.")
     ar.add_argument("rule", type=Path, help="Drafted detection rule JSON file.")
@@ -746,7 +803,7 @@ def main(argv: list[str] | None = None) -> int:
             res["verdict"], EXIT_VERDICT_ABSTAINED
         )
 
-    if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh"):
+    if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh", "diff-skills-sh"):
         return _run_skills_sh(args)
 
     if args.cmd == "explain-authscan":
@@ -764,6 +821,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.out_md is not None:
                 args.out_md.parent.mkdir(parents=True, exist_ok=True)
                 args.out_md.write_text(render_pr_explanation_markdown(diff_doc), encoding="utf-8")
+            if args.out_sarif is not None:
+                from vata_sentinel.reporting.sarif import authscan_diff_to_sarif
+
+                save_json_file(args.out_sarif, authscan_diff_to_sarif(diff_doc, cur_doc, base_doc))
         except (CIAuthscanError, OSError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Authscan explanation failed: {exc}")
         print(json.dumps(diff_doc, indent=2, sort_keys=True))
@@ -771,7 +832,148 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_VERDICT_ABSTAINED
         return EXIT_OK
 
+    if args.cmd in ("verify-change", "sign-observation", "approve-change", "check-approval"):
+        return _run_workflow(args)
+
+    if args.cmd == "keygen":
+        return _run_keygen(args.out_dir, args.key_id)
+
+    if args.cmd == "export-demo":
+        return _run_export_demo(args.out_dir)
+
+    if args.cmd == "export-sarif":
+        from vata_sentinel.ci_explain import CI_EXPLAIN_SCHEMA_VERSION
+        from vata_sentinel.reporting.sarif import authscan_diff_to_sarif, report_to_sarif
+
+        try:
+            doc = _read_json_object(args.document, "Document")
+            if args.out.resolve() == args.document.resolve():
+                raise _InputError("--out must not overwrite the source document.")
+            uri = args.document.as_posix() if not args.document.is_absolute() else args.document.name
+            if doc.get("schema_version") == CI_EXPLAIN_SCHEMA_VERSION:
+                sarif = authscan_diff_to_sarif(doc, fallback_uri=uri)
+            else:
+                errors = validate_report_schema(doc)
+                if errors:
+                    raise _InputError(f"Report failed schema validation: {errors[0]}")
+                sarif = report_to_sarif(doc, uri)
+            save_json_file(args.out, sarif)
+        except (OSError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"SARIF export failed: {exc}")
+        print(json.dumps({"written": str(args.out), "results": len(sarif["runs"][0]["results"])}, indent=2, sort_keys=True))
+        return EXIT_OK
+
     return EXIT_USAGE
+
+
+def _run_workflow(args: argparse.Namespace) -> int:
+    from vata_sentinel import agent_workflow as wf
+    from vata_sentinel.applicability import read_gate_json
+    from vata_sentinel.reporting import sign_report
+
+    def load(path: Path) -> dict[str, Any]:
+        try:
+            return read_gate_json(path)
+        except (OSError, ValueError) as exc:
+            raise wf.WorkflowError(f"Cannot read {path}: {type(exc).__name__}") from None
+
+    def key() -> str:
+        try:
+            return args.sign_key.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            raise wf.WorkflowError(f"Cannot read signing key {args.sign_key}.") from None
+
+    try:
+        if args.cmd == "sign-observation":
+            obs = wf._require(load(args.observation), wf.OBSERVATION_SCHEMA,
+                              {"task_id": str, "revision": str, "observed": dict}, "Observation")
+            save_json_file(args.out, sign_report(obs, key(), args.key_id))
+            print(json.dumps({"written": str(args.out)}))
+            return EXIT_OK
+        policy = load(args.policy)
+        change = load(args.change)
+        if args.cmd == "verify-change":
+            res = wf.verify_change(policy, load(args.brief), change, [load(p) for p in args.observation],
+                                   key(), args.key_id)
+            save_json_file(args.out, res["report"])
+            verdicts = {f["claim_id"]: f["verdict"] for f in res["report"]["qualified_findings"]}
+            print(json.dumps({"status": res["status"], "approved": False, "report": str(args.out),
+                              "verdicts": verdicts}, indent=2, sort_keys=True))
+            return EXIT_OK if res["status"] == wf.AWAITING else _strict_verdict_exit_code(res["report"]) or EXIT_VERDICT_ABSTAINED
+        report = load(args.report)
+        if args.cmd == "approve-change":
+            keys = wf.load_policy(policy)
+            if args.key_id not in keys["approver"]:
+                raise wf.WorkflowError("The approver key is not listed in the policy.")
+            if not args.approver.strip():
+                raise wf.WorkflowError("--approver must not be empty.")
+            pre = wf.check_approval(policy, report, None, change)
+            if pre["reason"] != "APPROVAL_MISSING":
+                print(json.dumps(pre, indent=2, sort_keys=True))
+                return EXIT_VERIFICATION_FAILED
+            approval = wf.sign_approval(report, args.approver.strip(), key(), args.key_id)
+            res = wf.check_approval(policy, report, approval, change)
+            if res["approved"]:
+                save_json_file(args.out, approval)
+        else:
+            approval = load(args.approval) if args.approval is not None else None
+            res = wf.check_approval(policy, report, approval, change)
+    except (ValueError, OSError) as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Workflow step failed: {exc}")
+    print(json.dumps(res, indent=2, sort_keys=True))
+    if res["approved"]:
+        return EXIT_OK
+    return EXIT_VERDICT_ABSTAINED if res["reason"] == "APPROVAL_MISSING" else EXIT_VERIFICATION_FAILED
+
+
+def _run_keygen(out_dir: Path, key_id: str) -> int:
+    import os
+    import re
+
+    from vata_sentinel.reporting import generate_ed25519_keypair
+
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", key_id):
+        return _emit_cli_error(EXIT_INVALID_INPUT, "--key-id must be 1-128 characters of letters, digits, '.', '_', ':' or '-'.")
+    if key_id in ("keys", "key_id", "public_key", "alg"):
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"--key-id {key_id!r} is reserved by the public key file format.")
+    priv_path = out_dir / "operator.key"
+    pub_path = out_dir / "operator.pub.json"
+    for path in (priv_path, pub_path):
+        if path.exists() or path.is_symlink():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Refusing to overwrite existing key file: {path}")
+    priv_b64, pub_b64 = generate_ed25519_keypair()
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(priv_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(priv_b64 + "\n")
+        with pub_path.open("x", encoding="utf-8") as fh:
+            fh.write(json.dumps({key_id: pub_b64}, indent=2) + "\n")
+    except OSError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Cannot write key files in {out_dir}: {type(exc).__name__}")
+    print(json.dumps({"key_id": key_id, "private_key_path": str(priv_path), "public_key_path": str(pub_path)}, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _run_export_demo(out_dir: Path) -> int:
+    import shutil
+
+    demo_dir = _find_demo_dir()
+    if out_dir.resolve().is_relative_to(demo_dir.resolve()):
+        return _emit_cli_error(EXIT_INVALID_INPUT, "--out-dir must be outside the bundled demo directory.")
+    try:
+        if out_dir.is_symlink() or (out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir()))):
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"--out-dir must be a new or empty directory: {out_dir}")
+        shutil.copytree(demo_dir, out_dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    except OSError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, f"Cannot export demo to {out_dir}: {type(exc).__name__}")
+    print(json.dumps({
+        "written": str(out_dir),
+        "manifest": str(out_dir / "incident_manifest.json"),
+        "public_key_path": str(out_dir / "keys" / "operator.pub.json"),
+        "note": "Synthetic demo data and demo-only keys. Never use these keys in production.",
+    }, indent=2, sort_keys=True))
+    return EXIT_OK
 
 
 def _run_skills_sh(args: argparse.Namespace) -> int:
@@ -790,16 +992,29 @@ def _run_skills_sh(args: argparse.Namespace) -> int:
         return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
     fetch = skills_sh.make_fetcher(token)
 
-    if args.cmd == "verify-skills-sh":
+    if args.cmd in ("verify-skills-sh", "diff-skills-sh"):
         if not args.pub.is_file():
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {args.pub}")
         try:
             keys = load_public_keys(args.pub)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {args.pub}: {exc}")
-        res = skills_sh.verify_skill(args.skill, args.record, keys, skill_dir=args.skill_dir,
-                                     ref=args.ref or "HEAD", fetch=fetch, with_marketplace=args.with_marketplace)
-        print(json.dumps(res, indent=2, sort_keys=True))
+        if args.cmd == "diff-skills-sh":
+            from vata_sentinel.skills_sh_diff import diff_skill, render_diff_text
+
+            try:
+                res = diff_skill(args.skill, args.record, keys, skill_dir=args.skill_dir, ref=args.ref or "HEAD",
+                                 fetch=fetch, reviewed_dir=args.reviewed_dir, context=args.context)
+            except skills_sh.SkillsShError as exc:
+                return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+            if args.format == "text":
+                print(render_diff_text(res), end="")
+            else:
+                print(json.dumps(res, indent=2, sort_keys=True))
+        else:
+            res = skills_sh.verify_skill(args.skill, args.record, keys, skill_dir=args.skill_dir,
+                                         ref=args.ref or "HEAD", fetch=fetch, with_marketplace=args.with_marketplace)
+            print(json.dumps(res, indent=2, sort_keys=True))
         return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED}.get(
             res["verdict"], EXIT_VERDICT_ABSTAINED
         )

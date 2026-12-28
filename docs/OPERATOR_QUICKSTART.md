@@ -1,21 +1,28 @@
 # VATA Sentinel — Operator Installation & Quick-Start Guide
 
-For supervised real-world evaluation, start with the [v0.3.0 operational pilot guide](PILOT.md). This guide also covers the broader investigation and verification workflows.
+For supervised real-world evaluation, start with the [operational pilot guide](PILOT.md). This guide also covers the broader investigation and verification workflows.
 
 ## 1. Prerequisites
 - Python `>= 3.11` (validated on Python `3.13.5`)
 - `mcp-siu >= 0.28.1` (released as `0.28.1` with the config_url detector hardening from `9280a748ce9e450f8e3314b86f64b9a466ef6839`; `mcp-siu 0.28.0` contains the detector blocked in the Dec 21 release review and does not satisfy this requirement)
 - `mcp-authscan >= 1.1.61` (runtime dependency of `mcp-siu`)
-- `vata-sentinel == 0.3.0` for the current pilot; use the published release wheel and verify its checksum. MCP integrations are optional for standalone gate-only evaluation.
+- `vata-sentinel` installed as shown below. MCP integrations are optional for standalone gate-only evaluation.
 
-## 2. Installation (Local / Offline Wheel or Editable)
+## 2. Installation
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install --upgrade pip
-python -m pip install ./vata_sentinel-0.3.0-py3-none-any.whl
+python3 -m pip install --upgrade pip
+python3 -m pip install "vata-sentinel[platform] @ git+https://github.com/LHMisme420/vata-sentinel.git"
+vata-sentinel --version
 ```
-Install the platform integrations into the same environment as Sentinel, for example `pip install "vata-sentinel[platform]==0.3.0"` (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`). Source checkouts are not used.
+The `platform` extra installs the integrations into the same environment as Sentinel (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`). Source checkouts of those tools are not used. To pin a release, install the wheel from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) after checking it against that release's `SHA256SUMS`.
+
+Create a signing key before your first investigation:
+
+```bash
+vata-sentinel keygen --out-dir ./keys --key-id vata-operator-1
+```
 
 > **RC3 verifier trust boundary:** mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified. The compatibility field `siu_source` is always `installed`, and `compatibility.verifier_provenance` shows the distribution version and resolved module path actually used.
 
@@ -26,6 +33,8 @@ Install the platform integrations into the same environment as Sentinel, for exa
 vata-sentinel demo --out-dir ./demo_run
 # or write the demo result as a reproducible case bundle:
 vata-sentinel demo --case-dir ./demo_case
+# or copy the synthetic dataset to inspect and reuse it:
+vata-sentinel export-demo --out-dir ./example
 ```
 
 ### B. Run an End-to-End Investigation with Reproducible Case Bundle
@@ -89,6 +98,8 @@ Use a trusted incident source and independently signed review with pinned keys. 
 | `20` | Fail-closed verification failure — schema error, SHA-256 mismatch, `SHA256SUMS.txt` tamper/traversal, or invalid/missing Ed25519 signature. |
 | `30` | Security boundary violation or unexpected runtime error. |
 
+Other commands reuse these codes: `explain-authscan --fail-on-new` exits `4` on new blocking findings, and the skill provenance commands exit `4` on `NOT_ESTABLISHED` and `5` on `CONTRADICTED`.
+
 ## 5. Secret & Configuration Hygiene
 - Never paste `XAI_API_KEY` or signing private keys into chat, source control, or incident manifests.
 - Pass `XAI_API_KEY` via environment variable only when using `--provider grok`.
@@ -99,11 +110,7 @@ When an incident manifest references real mcp-authscan reports, set `artifacts.a
 
 ## 7. Running the Test Suite
 
-`mcp-authscan` and `mcp-siu` are not declared dependencies of `vata-sentinel` (`pyproject.toml` lists only `cryptography` and `jsonschema`). They are optional runtime integrations that Sentinel invokes as subprocesses.
-
-- **Repository development venv** (`pip install -e ".[dev]"`): installs neither `mcp-authscan` nor `mcp-siu`. At RC3 the result is `44 passed, 41 skipped`: tests that execute real installed mcp-siu skip (including the 11 authoritative-engine tests, whose skip reason is "authoritative mcp_authscan.verify engine (>=1.1.61) and mcp-siu required"), as do RC3 isolation tests that need the installed distributions. A skipped test is not a passed test.
-- **Clean isolated release verification**: install the RC3 wheels (`vata-sentinel` and the RC3 `mcp-siu` 0.27.0 build from `8874a203`) plus `mcp-authscan==1.1.61`, then run the suite from outside the source tree. All tests execute: `85 passed, 0 skipped`. This is the result that establishes RC3 release readiness.
-- The current v0.3.0 repository CI workflow installs `.[dev,platform]`, runs pytest, the deterministic demo and signed report verification. The older RC3 counts above are historical, not a new v0.3.0 test receipt. The published v0.3.0 release workflow completed successfully on the tagged commit; no independent pilot has been completed.
+`mcp-authscan` and `mcp-siu` are optional integrations installed by the `platform` extra. Install `.[dev,platform]` from a checkout and run `python3 -m pytest`. Without the `platform` extra, tests that need those tools are skipped, and a skipped test is not a passed test.
 
 ## Read-only skill-bundle provenance check
 

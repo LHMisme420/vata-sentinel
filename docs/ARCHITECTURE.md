@@ -1,4 +1,6 @@
-# VATA Platform — Final Architecture
+# VATA Platform — Architecture
+
+This page describes the core investigation pipeline as of the 0.2.0 release. Later commands are listed in the [README](../README.md) and [CHANGELOG](../CHANGELOG.md).
 
 **Platform Version:** VATA Sentinel `0.2.0` + MCP-SIU `0.28.1` (hardened detector from `9280a748`, released as `0.28.1`) + MCP AuthScan (`>=1.1.61` runtime requirement)  
 **Report Schema:** `vata-sentinel-report-v1` (100% backward-compatible with `0.1.0` verified artifacts)

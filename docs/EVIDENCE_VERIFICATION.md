@@ -20,37 +20,24 @@ vata-sentinel verify-report validation/live_grok_signed_report.json --pub valida
 # Expected JSON fields: "valid": true, "schema_ok": true, "integrity_ok": true, "signature_ok": true, "trust_level": "CRYPTOGRAPHICALLY_VERIFIED"
 ```
 
-## 3. Verify Prior MCP-SIU Evidence Packages (Read-Only)
+## 3. Verify Release Artifacts
 ```bash
-for f in \
-  /workspace/vata-siu-behavioral-detection/SHA256SUMS.txt \
-  /workspace/vata-siu-behavioral-detection/prospective-2026-12-22/SHA256SUMS.txt \
-  /workspace/vata-siu-behavioral-detection/provenance-enrichment-gate/SHA256SUMS.txt \
-  /workspace/vata-siu-behavioral-detection/final-release-hardening/SHA256SUMS.txt; do
-  (cd "$(dirname "$f")" && sha256sum -c SHA256SUMS.txt)
-done
+gh release download --repo LHMisme420/vata-sentinel --dir vata-release
+(cd vata-release && sha256sum -c SHA256SUMS)
 ```
 
-## 4. Verify Frozen MCP-SIU Behavioral Detector Integrity
+## 4. Check the mcp-siu Floor
 ```bash
-git -C /workspace/mcp-siu diff 1d1432df..HEAD -- mcp_siu/config_url.py mcp_siu/engine.py mcp_siu/traffic.py | wc -c
-# Expected output: 0
+python3 scripts/check_siu_floor.py --work-dir /tmp/siu-floor-gate
 ```
-
-## 5. Verify Release-Prep Bundle Manifest & Signature
-```bash
-cd /workspace/vata-platform-release-prep
-sha256sum -c SHA256SUMS.txt
-```
-
 
 ## RC2: Verifying mcp-authscan Reports Referenced by an Investigation
 VATA Sentinel delegates integrity and signature checks of real mcp-authscan reports to the authoritative engine. To reproduce its decision independently:
 
 ```bash
-python -m mcp_authscan.verify --json REPORT.json                 # packaged pinned key history
-python -m mcp_authscan.verify --json --keys keys.json REPORT.json # signer's published keys.json
-python -m mcp_siu [--keys keys.json] REPORT.json
+python3 -m mcp_authscan.verify --json REPORT.json                 # packaged pinned key history
+python3 -m mcp_authscan.verify --json --keys keys.json REPORT.json # signer's published keys.json
+python3 -m mcp_siu [--keys keys.json] REPORT.json
 ```
 
 Compare `integrity.verdict` and `authenticity.verdict` with the `authscan_integrity` and `authscan_authenticity` fields of the Sentinel `siu_report_verification` evidence record.

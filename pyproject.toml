@@ -10,10 +10,29 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Leroy H. Mason" }]
+keywords = ["mcp", "model-context-protocol", "security", "incident-response", "evidence", "ai-agents", "sarif"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 dependencies = [
     "cryptography>=42.0.0",
     "jsonschema>=4.20.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/LHMisme420/vata-sentinel"
+Source = "https://github.com/LHMisme420/vata-sentinel"
+Issues = "https://github.com/LHMisme420/vata-sentinel/issues"
+Changelog = "https://github.com/LHMisme420/vata-sentinel/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/LHMisme420/vata-sentinel/tree/main/docs"
 
 [project.optional-dependencies]
 dev = [

@@ -1,0 +1,82 @@
+{
+  "brief": {
+    "schema": "vata-workflow-brief-v1",
+    "task_id": "TASK-001",
+    "analyst": "research-analyst",
+    "objective": "Add a rate limit to the synthetic MCP endpoint at mcp.example.com.",
+    "acceptance_criteria": {
+      "tests_passed": true,
+      "new_high_findings": 0,
+      "rate_limit_enabled": true
+    }
+  },
+  "change": {
+    "schema": "vata-workflow-change-v1",
+    "task_id": "TASK-001",
+    "engineer": "engineering-agent",
+    "revision": "rev-0001",
+    "claims": {
+      "tests_passed": true,
+      "new_high_findings": 0,
+      "rate_limit_enabled": true
+    }
+  },
+  "cases": [
+    {
+      "name": "all_criteria_observed",
+      "observed": {
+        "tests_passed": true,
+        "new_high_findings": 0,
+        "rate_limit_enabled": true
+      },
+      "signer": "observer",
+      "status": "AWAITING_USER_APPROVAL"
+    },
+    {
+      "name": "engineer_claim_contradicted",
+      "observed": {
+        "tests_passed": false,
+        "new_high_findings": 0,
+        "rate_limit_enabled": true
+      },
+      "signer": "observer",
+      "status": "BLOCKED"
+    },
+    {
+      "name": "criterion_not_observed",
+      "observed": {
+        "tests_passed": true,
+        "new_high_findings": 0
+      },
+      "signer": "observer",
+      "status": "BLOCKED"
+    },
+    {
+      "name": "engineer_signs_own_evidence",
+      "observed": {
+        "tests_passed": true,
+        "new_high_findings": 0,
+        "rate_limit_enabled": true
+      },
+      "signer": "engineer",
+      "status": "BLOCKED"
+    },
+    {
+      "name": "evidence_for_other_revision",
+      "observed": {
+        "tests_passed": true,
+        "new_high_findings": 0,
+        "rate_limit_enabled": true
+      },
+      "signer": "observer",
+      "revision": "rev-0000",
+      "status": "BLOCKED"
+    },
+    {
+      "name": "no_evidence",
+      "observed": null,
+      "signer": null,
+      "status": "BLOCKED"
+    }
+  ]
+}

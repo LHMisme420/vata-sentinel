@@ -57,3 +57,26 @@ jobs:
 
       - name: Run mcp-siu floor regression gate
         run: python3 scripts/check_siu_floor.py --work-dir "$RUNNER_TEMP/siu-floor-gate"
+
+  github-action:
+    # Runs the composite action the way another repository would.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run VATA Sentinel action
+        id: vata
+        uses: ./
+        with:
+          fail_on_new: "false"
+
+      - name: Check action outputs
+        env:
+          SARIF_PATH: ${{ steps.vata.outputs.sarif_path }}
+          EXIT_CODE: ${{ steps.vata.outputs.exit_code }}
+        run: |
+          test -s "$SARIF_PATH"
+          case "$EXIT_CODE" in 0|4) ;; *) exit 1 ;; esac

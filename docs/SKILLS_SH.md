@@ -58,13 +58,30 @@ vata-sentinel verify-skills-sh anthropics/skills/frontend-design \
 
 Only exit code 0 should let the skill run. `--with-marketplace` adds advisory skills.sh data to the output. `--github-auth` sends `GITHUB_TOKEN` or `GH_TOKEN` to `api.github.com` only, which raises GitHub's rate limit.
 
+See what changed since the review (read-only):
+
+```bash
+# Reviewed commit against the files GitHub serves now
+vata-sentinel diff-skills-sh anthropics/skills/frontend-design \
+  --record ./records/frontend-design.json --pub ./keys/auditor.pub.json --format text
+
+# Fully offline: a saved copy of the reviewed files against the installed directory
+vata-sentinel diff-skills-sh anthropics/skills/frontend-design \
+  --record ./records/frontend-design.json --pub ./keys/auditor.pub.json \
+  --reviewed-dir ./reviewed/frontend-design --skill-dir .agents/skills/frontend-design
+```
+
+`diff-skills-sh` runs the same check as `verify-skills-sh` and uses the same exit codes. When files differ, it shows a unified diff for each changed, added or removed file. The reviewed side comes from the commit in the signed record, or from `--reviewed-dir`, and every reviewed file must match the SHA-256 in that record. If the reviewed content is unavailable or does not match, the result is `NOT_ESTABLISHED` and no diff is shown.
+
+Control and invisible characters in the diff are escaped. Binary files, files over 1 MiB and output past 5,000 diff lines are left out, and `diff_complete` is then `false`. The default output is JSON; `--format text` prints a readable diff and `--context` sets the surrounding lines.
+
 ## Behavior
 
 - Requests are HTTPS GETs to `www.skills.sh`, `api.github.com` and `raw.githubusercontent.com`. Redirects are refused, so a renamed repository fails closed.
 - Each file fetched from GitHub is checked against its Git blob SHA in the commit's tree.
 - Recorded files follow the skills CLI copy rules: `metadata.json` files and `.git`, `__pycache__` and `__pypackages__` directories are left out. A local directory check counts every file present, so any of those names found there is reported as added.
 - Symlinks, submodules and special files inside a skill are rejected. The `--skill-dir` path itself may be a symlink, as the skills CLI creates for agent directories.
-- Skill content is only hashed. It is never executed or imported.
+- Skill content is only hashed or, for `diff-skills-sh`, read as text. It is never executed or imported.
 
 ## Limitations
 
