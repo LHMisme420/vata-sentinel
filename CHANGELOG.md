@@ -5,6 +5,7 @@ All notable changes to VATA Sentinel are documented in this file.
 ## [Unreleased]
 
 ### Added
+- skills.sh adapter for GitHub-hosted skills: read-only `inspect-skills-sh`, `record-skills-sh-audit` to sign an operator-attested record of one exact commit and its files, and the read-only pre-run check `verify-skills-sh`. skills.sh audit data is advisory only because it does not identify the audited commit. See [docs/SKILLS_SH.md](docs/SKILLS_SH.md).
 - Read-only `vata-sentinel verify-skill-bundle` command. It checks that a skill bundle matches a manifest signed by a trusted Ed25519 key, including hidden files and `node_modules`, and rejects symlinks and special files. `SUPPORTED` means the bytes match the signed manifest only; it does not mean the content is benign or was executed.
 - Opt-in claim type `declared_observed_consistency`, which compares declared labels with observed values in verified evidence. A record's own `supports_claim_id` signal cannot make such a claim `SUPPORTED`. Other claim types are unchanged.
 

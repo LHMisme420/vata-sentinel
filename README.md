@@ -195,6 +195,10 @@ or all possible evidence misbinding. The EXP-007 retrospective replay motivated
 this control; it does not establish production effectiveness. Existing
 investigation behavior and report verification remain unchanged.
 
+## skills.sh skill provenance
+
+`vata-sentinel verify-skills-sh` is a read-only pre-run check that a GitHub-hosted skills.sh skill still matches a signed audit record for one exact commit. See [docs/SKILLS_SH.md](docs/SKILLS_SH.md).
+
 ## Pre-deployment MCP auth scan (CI)
 
 `.github/workflows/mcp-predeploy-authscan.yml` runs on pull requests that change

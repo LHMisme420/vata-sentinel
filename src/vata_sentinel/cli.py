@@ -409,6 +409,46 @@ def main(argv: list[str] | None = None) -> int:
     sb.add_argument("bundle", type=Path, help="Path to the skill bundle directory.")
     sb.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
 
+    def _skills_sh_common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("skill", help="GitHub-hosted skills.sh skill as owner/repo/slug or its skills.sh URL.")
+        p.add_argument("--github-auth", action="store_true",
+                       help="Send GITHUB_TOKEN (or GH_TOKEN) from the environment to api.github.com only.")
+
+    si = sub.add_parser("inspect-skills-sh",
+                        help="Read-only view of advisory skills.sh audits and the skill's GitHub files.")
+    _skills_sh_common(si)
+    si.add_argument("--ref", default="HEAD", help="Git ref or commit to inspect (default HEAD).")
+    si.add_argument("--skill-path", default=None, help="Repository path of the skill folder, if discovery is ambiguous.")
+    si.add_argument("--scope", default="folder", choices=["folder", "skill-file"],
+                    help="Files covered; skill-file is only for repository-root skills.")
+
+    sr = sub.add_parser("record-skills-sh-audit",
+                        help="Sign an operator-attested audit record for one exact commit of a skills.sh skill.")
+    _skills_sh_common(sr)
+    sr.add_argument("--commit", required=True, help="Full 40-character commit SHA that was audited.")
+    sr.add_argument("--auditor", required=True, help="Who performed the audit.")
+    sr.add_argument("--result", required=True, choices=["pass", "warn", "fail"], help="Audit result.")
+    sr.add_argument("--audited-at", default=None, help="Audit timestamp (default: now, UTC).")
+    sr.add_argument("--note", default="", help="Optional audit note.")
+    sr.add_argument("--skill-path", default=None, help="Repository path of the skill folder, if discovery is ambiguous.")
+    sr.add_argument("--scope", default="folder", choices=["folder", "skill-file"],
+                    help="Files covered; skill-file is only for repository-root skills.")
+    sr.add_argument("--with-marketplace", action="store_true", help="Attach advisory skills.sh observations to the record.")
+    sr.add_argument("--sign-key", type=Path, required=True, help="Path to Ed25519 private key (.key).")
+    sr.add_argument("--key-id", required=True, help="Signer key_id.")
+    sr.add_argument("--out", type=Path, required=True, help="New file for the signed record (never overwritten).")
+
+    sv = sub.add_parser("verify-skills-sh",
+                        help="Read-only pre-run check that a skills.sh skill matches its signed audit record.")
+    _skills_sh_common(sv)
+    sv.add_argument("--record", type=Path, default=None, help="Signed audit record. Missing means NOT_ESTABLISHED.")
+    sv.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+    cand = sv.add_mutually_exclusive_group()
+    cand.add_argument("--skill-dir", type=Path, default=None, help="Check this local installed skill directory.")
+    cand.add_argument("--ref", default=None, help="Check the GitHub files at this ref (default HEAD).")
+    sv.add_argument("--with-marketplace", action="store_true",
+                    help="Also report advisory skills.sh data; it never changes the verdict.")
+
     ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
     ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
     ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
@@ -706,6 +746,9 @@ def main(argv: list[str] | None = None) -> int:
             res["verdict"], EXIT_VERDICT_ABSTAINED
         )
 
+    if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh"):
+        return _run_skills_sh(args)
+
     if args.cmd == "explain-authscan":
         try:
             cur_doc = load_json_file(args.current)
@@ -729,6 +772,64 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     return EXIT_USAGE
+
+
+def _run_skills_sh(args: argparse.Namespace) -> int:
+    import os
+
+    from vata_sentinel import skills_sh
+
+    token = None
+    if args.github_auth:
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        if not token:
+            return _emit_cli_error(EXIT_INVALID_INPUT, "--github-auth needs GITHUB_TOKEN or GH_TOKEN in the environment.")
+    try:
+        skills_sh.parse_skill_id(args.skill)
+    except skills_sh.SkillsShError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+    fetch = skills_sh.make_fetcher(token)
+
+    if args.cmd == "verify-skills-sh":
+        if not args.pub.is_file():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {args.pub}")
+        try:
+            keys = load_public_keys(args.pub)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {args.pub}: {exc}")
+        res = skills_sh.verify_skill(args.skill, args.record, keys, skill_dir=args.skill_dir,
+                                     ref=args.ref or "HEAD", fetch=fetch, with_marketplace=args.with_marketplace)
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED}.get(
+            res["verdict"], EXIT_VERDICT_ABSTAINED
+        )
+
+    try:
+        if args.cmd == "inspect-skills-sh":
+            res = skills_sh.inspect_skill(fetch, args.skill, args.ref, args.skill_path, args.scope)
+            print(json.dumps(res, indent=2, sort_keys=True))
+            return EXIT_OK
+        if os.path.lexists(args.out):
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Refusing to overwrite existing file: {args.out}")
+        try:
+            key = args.sign_key.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Cannot read signing key file: {args.sign_key}")
+        record = skills_sh.build_record(fetch, args.skill, args.commit, args.auditor, args.result,
+                                        skill_path=args.skill_path, scope=args.scope, audited_at=args.audited_at,
+                                        note=args.note, include_marketplace=args.with_marketplace)
+        signed = skills_sh.sign_record(record, key, args.key_id)
+        try:
+            with args.out.open("x", encoding="utf-8") as fh:
+                fh.write(json.dumps(signed, indent=2, sort_keys=True) + "\n")
+        except OSError as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Cannot write record {args.out}: {type(exc).__name__}")
+        print(json.dumps({"written": str(args.out), "skill_id": record["skill_id"], "commit": record["commit"],
+                          "skill_path": record["skill_path"], "file_count": len(record["files"]),
+                          "key_id": args.key_id}, indent=2, sort_keys=True))
+        return EXIT_OK
+    except skills_sh.SkillsShError as exc:
+        return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
 
 
 def main_guarded(argv: list[str] | None = None) -> int:
