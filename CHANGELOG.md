@@ -17,7 +17,7 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ### Changed
 - The pre-deployment workflow needs a `vata_ref` input when called from another repository, and installs that VATA Sentinel revision instead of the caller's code.
-- The README has a quickstart that works from an installed package, and operator docs no longer point to old releases or local development paths.
+- The README has a quickstart that installs from this repository, so the documented commands are present, and operator docs no longer point to old releases or local development paths.
 - `SECURITY.md` describes private vulnerability reporting.
 - Case-bundle verification (`vata-sentinel verify --case-dir`) now rejects any file, symlink or special file in the bundle directory that `SHA256SUMS.txt` does not list. Bundles that carry extra files, such as analyst notes added after signing, now fail verification.
 - An invalid case bundle now reports top-level `trust_level: VERIFICATION_FAILED` instead of possibly repeating the inner signed report's `CRYPTOGRAPHICALLY_VERIFIED`. The inner result remains in `report_verification.trust_level`. Exit codes are unchanged.

@@ -6,14 +6,14 @@ For supervised real-world evaluation, start with the [operational pilot guide](P
 - Python `>= 3.11` (validated on Python `3.13.5`)
 - `mcp-siu >= 0.28.1` (released as `0.28.1` with the config_url detector hardening from `9280a748ce9e450f8e3314b86f64b9a466ef6839`; `mcp-siu 0.28.0` contains the detector blocked in the Dec 21 release review and does not satisfy this requirement)
 - `mcp-authscan >= 1.1.61` (runtime dependency of `mcp-siu`)
-- The latest `vata-sentinel` release. MCP integrations are optional for standalone gate-only evaluation.
+- `vata-sentinel` installed as shown below. MCP integrations are optional for standalone gate-only evaluation.
 
 ## 2. Installation
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
-python3 -m pip install "vata-sentinel[platform]"
+python3 -m pip install "vata-sentinel[platform] @ git+https://github.com/LHMisme420/vata-sentinel.git"
 vata-sentinel --version
 ```
 The `platform` extra installs the integrations into the same environment as Sentinel (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`). Source checkouts of those tools are not used. To pin a release, install the wheel from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) after checking it against that release's `SHA256SUMS`.

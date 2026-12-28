@@ -83,7 +83,7 @@ SARIF files are unsigned. Keep the signed report as the record; the SARIF run st
 Any CI system that runs Python 3.11+ can use the CLI. For example, to fail a pipeline when an investigation is inconclusive or contradicted:
 
 ```bash
-python3 -m pip install "vata-sentinel[platform]"
+python3 -m pip install "vata-sentinel[platform] @ git+https://github.com/LHMisme420/vata-sentinel.git"
 vata-sentinel investigate incident_manifest.json --out-json report.json --strict-exit-codes > /dev/null
 ```
 
