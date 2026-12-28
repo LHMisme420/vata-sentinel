@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -219,6 +220,24 @@ def write_case_bundle(
     }
 
 
+def _unlisted_bundle_entries(root: Path, listed: set[str]) -> list[str]:
+    """Return bundle entries not covered by the manifest (hidden files and subdirectories included)."""
+    allowed = set(listed) | {"SHA256SUMS.txt"}
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        here = Path(dirpath)
+        for d in list(dirnames):
+            if (here / d).is_symlink():
+                rel = (here / d).relative_to(root).as_posix()
+                if rel not in allowed:
+                    found.append(rel)
+        for fn in filenames:
+            rel = (here / fn).relative_to(root).as_posix()
+            if rel not in allowed:
+                found.append(rel)
+    return sorted(found)
+
+
 def verify_case_bundle(
     case_dir: str | Path,
     trusted_public_keys: dict[str, str],
@@ -286,6 +305,14 @@ def verify_case_bundle(
             if not seen_report:
                 errors.append("SHA256SUMS.txt does not cover signed_investigation_report.json.")
                 all_match = False
+            # Completeness: every file in the bundle directory must be listed in SHA256SUMS.txt
+            # (or be SHA256SUMS.txt itself). An unlisted file, symlink or special file is not
+            # covered by the manifest, so the bundle is rejected (fail closed).
+            unlisted = _unlisted_bundle_entries(root, seen_names)
+            if unlisted:
+                for rel in unlisted:
+                    errors.append(f"Unlisted file in case bundle (not covered by SHA256SUMS.txt): {rel!r}")
+                all_match = False
             manifest_ok = all_match
 
     report_verdict: dict[str, Any] | None = None
@@ -307,11 +334,10 @@ def verify_case_bundle(
             errors.append(f"Failed to parse or verify report: {exc}")
 
     overall_valid = manifest_ok and bool(report_verdict and report_verdict.get("valid")) and not errors
-    trust_level = (
-        "CRYPTOGRAPHICALLY_VERIFIED"
-        if overall_valid
-        else (report_verdict.get("trust_level", "VERIFICATION_FAILED") if report_verdict else "VERIFICATION_FAILED")
-    )
+    # The top-level trust_level describes the whole bundle. An invalid bundle is never reported as
+    # CRYPTOGRAPHICALLY_VERIFIED, even when the inner signed report itself verifies; that inner
+    # result stays available in report_verification.trust_level.
+    trust_level = "CRYPTOGRAPHICALLY_VERIFIED" if overall_valid else "VERIFICATION_FAILED"
     return {
         "valid": overall_valid,
         "manifest_ok": manifest_ok,

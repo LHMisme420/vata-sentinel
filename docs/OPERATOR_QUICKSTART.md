@@ -104,3 +104,31 @@ When an incident manifest references real mcp-authscan reports, set `artifacts.a
 - **Repository development venv** (`pip install -e ".[dev]"`): installs neither `mcp-authscan` nor `mcp-siu`. At RC3 the result is `44 passed, 41 skipped`: tests that execute real installed mcp-siu skip (including the 11 authoritative-engine tests, whose skip reason is "authoritative mcp_authscan.verify engine (>=1.1.61) and mcp-siu required"), as do RC3 isolation tests that need the installed distributions. A skipped test is not a passed test.
 - **Clean isolated release verification**: install the RC3 wheels (`vata-sentinel` and the RC3 `mcp-siu` 0.27.0 build from `8874a203`) plus `mcp-authscan==1.1.61`, then run the suite from outside the source tree. All tests execute: `85 passed, 0 skipped`. This is the result that establishes RC3 release readiness.
 - The current v0.3.0 repository CI workflow installs `.[dev,platform]`, runs pytest, the deterministic demo and signed report verification. The older RC3 counts above are historical, not a new v0.3.0 test receipt. The published v0.3.0 release workflow completed successfully on the tagged commit; no independent pilot has been completed.
+
+## Read-only skill-bundle provenance check
+
+```bash
+vata-sentinel verify-skill-bundle ./skill_bundle --pub ./keys/publisher.pub.json
+```
+
+The bundle directory must contain `bundle-manifest.json` (a JSON object whose `files` map lists every file's SHA-256, excluding the manifest and envelope) and `bundle-envelope.json` (`key_id`, `manifest_sha256`, and an Ed25519 `signature` over the manifest bytes). The check reads files only and never executes or imports bundle content.
+
+| Verdict | Exit | Meaning |
+|---|---|---|
+| `SUPPORTED` | 0 | Trusted signature and every file matches, with no added or missing files. |
+| `CONTRADICTED` | 5 | Trusted signature, but files were changed, added or removed. |
+| `NOT_ESTABLISHED` | 4 | Unsigned, untrusted or invalid signature, malformed or unsafe manifest, symlink, or unreadable bundle. |
+
+A provenance match shows only that the bytes equal the attested bytes. It does not show that the content is benign or that any agent executed it.
+
+## Declared labels vs observed evidence (opt-in claim type)
+
+A claim with `claim_type` `declared_observed_consistency` is qualified by comparing declared labels with observed values. Put the declared labels in the claim's `parameters.declared`. Each evidence record may carry `details.declared` and `details.observed`.
+
+- `CONTRADICTED`: a VERIFIED record observes a declared field with a different value.
+- `NOT_ESTABLISHED`: declared labels are missing, no record is associated, a record is not VERIFIED, the observation is missing, or a declared field was not observed.
+- `SUPPORTED`: every associated record is VERIFIED and observes every declared field with the same value.
+
+For this claim type, a record's own `supports_claim_id` signal cannot make the claim SUPPORTED. A VERIFIED record whose `contradicts_claim_id` names the claim makes it `CONTRADICTED`. Values are compared strictly, so JSON `true`/`false` never matches `1`/`0`.
+
+If the claim sets no `expected_artifact`, only evidence records that carry `details.declared` or `details.observed` are compared. If it sets `expected_artifact`, every selected record is compared, and a selected record without an observation leaves the claim `NOT_ESTABLISHED`. Other claim types keep their previous behavior, including generic claims that rely on `supports_claim_id`.
