@@ -1,0 +1,86 @@
+{
+  "skill_id": "example/skills/table-of-contents",
+  "folder": "skills/table-of-contents",
+  "reviewed": {
+    "SKILL.md": "---\nname: table-of-contents\ndescription: Synthetic benign skill.\n---\n\nFormats a README table of contents.\n",
+    "scripts/toc.py": "def toc(lines):\n    return [l for l in lines if l.startswith('#')]\n",
+    "notes.txt": "Reviewed notes.\n"
+  },
+  "cases": [
+    {
+      "name": "unchanged",
+      "current": {
+        "SKILL.md": "---\nname: table-of-contents\ndescription: Synthetic benign skill.\n---\n\nFormats a README table of contents.\n",
+        "scripts/toc.py": "def toc(lines):\n    return [l for l in lines if l.startswith('#')]\n",
+        "notes.txt": "Reviewed notes.\n"
+      },
+      "verdict": "SUPPORTED",
+      "expected": {}
+    },
+    {
+      "name": "one_line_changed",
+      "current": {
+        "SKILL.md": "---\nname: table-of-contents\ndescription: Synthetic benign skill.\n---\n\nFormats a README table of contents.\n",
+        "scripts/toc.py": "def toc(lines):\n    return [l for l in lines if l.startswith('##')]\n",
+        "notes.txt": "Reviewed notes.\n"
+      },
+      "verdict": "CONTRADICTED",
+      "expected": {
+        "scripts/toc.py": {
+          "status": "changed",
+          "removed": [
+            "    return [l for l in lines if l.startswith('#')]"
+          ],
+          "added": [
+            "    return [l for l in lines if l.startswith('##')]"
+          ]
+        }
+      }
+    },
+    {
+      "name": "file_added_and_removed",
+      "current": {
+        "SKILL.md": "---\nname: table-of-contents\ndescription: Synthetic benign skill.\n---\n\nFormats a README table of contents.\n",
+        "scripts/toc.py": "def toc(lines):\n    return [l for l in lines if l.startswith('#')]\n",
+        "extra.txt": "New synthetic file.\n"
+      },
+      "verdict": "CONTRADICTED",
+      "expected": {
+        "extra.txt": {
+          "status": "added",
+          "removed": [],
+          "added": [
+            "New synthetic file."
+          ]
+        },
+        "notes.txt": {
+          "status": "removed",
+          "removed": [
+            "Reviewed notes."
+          ],
+          "added": []
+        }
+      }
+    },
+    {
+      "name": "control_characters_are_escaped",
+      "current": {
+        "SKILL.md": "---\nname: table-of-contents\ndescription: Synthetic benign skill.\n---\n\nFormats a README table of contents.\n",
+        "scripts/toc.py": "def toc(lines):\n    return [l for l in lines if l.startswith('#')]\n",
+        "notes.txt": "Reviewed notes.\u001b[2J‮hidden\n"
+      },
+      "verdict": "CONTRADICTED",
+      "expected": {
+        "notes.txt": {
+          "status": "changed",
+          "removed": [
+            "Reviewed notes."
+          ],
+          "added": [
+            "Reviewed notes.\\u001b[2J\\u202ehidden"
+          ]
+        }
+      }
+    }
+  ]
+}
