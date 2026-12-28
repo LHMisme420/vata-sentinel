@@ -5,6 +5,7 @@ All notable changes to VATA Sentinel are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `verify-change`, `sign-observation`, `approve-change` and `check-approval` for independently verifying an engineering agent's change before a person approves it, with a synthetic demo in `vata_sentinel.workflow_demo`. See [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
 - `vata-sentinel --version`, `keygen` to create a signing key and keyring, and `export-demo` to copy the bundled synthetic incident.
 - SARIF 2.1.0 export through `export-sarif` and `explain-authscan --out-sarif`.
 - A GitHub Action (`action.yml`) that runs the static pre-deployment check in other repositories.

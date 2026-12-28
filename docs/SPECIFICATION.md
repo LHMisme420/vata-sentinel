@@ -174,6 +174,7 @@ Verification fails if any listed file is missing or altered, if a path leaves th
 | `vata.recommendations.v1` | `recommend` |
 | `vata.authscan_pr_explain.v1` | `explain-authscan` |
 | `vata-skills-sh-audit-record-v1` | `record-skills-sh-audit` |
+| `vata-workflow-*-v1` | [Agent workflow](AGENT_WORKFLOW.md) commands |
 
 Request snapshots for `draft-rule`, `test-rule` and `campaigns` are `{"rows": [...]}` or `{"clients": {"<id>": {"rows": [...]}}}`. Rows carry `ts`, `client`, `method` and `path`. Canary hit snapshots are `{"rows": [...]}` with `hit_client`, `surface` and `valid`. Remove secrets before saving either.
 

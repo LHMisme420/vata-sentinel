@@ -69,6 +69,7 @@ vata-sentinel export-sarif case-001/signed_investigation_report.json --out case-
 | Get advisory response recommendations | `recommend` |
 | Explain new MCP auth issues in CI | `explain-authscan` |
 | Pin a reviewed agent skill and diff later updates | `record-skills-sh-audit`, `verify-skills-sh`, `diff-skills-sh` |
+| Verify an engineering agent's change before you approve it | `verify-change`, `approve-change`, `check-approval` |
 | Export results to SARIF | `export-sarif` |
 
 Run `vata-sentinel --help` or `vata-sentinel <command> --help` for every option.
@@ -83,6 +84,7 @@ Most MCP security tools scan servers and skills for weaknesses or sit in front o
 - [Report and evidence specification](docs/SPECIFICATION.md): the input and output formats
 - [Integrations](docs/INTEGRATIONS.md): GitHub Actions, SARIF and the Python API
 - [skills.sh skill provenance](docs/SKILLS_SH.md)
+- [Agent workflow](docs/AGENT_WORKFLOW.md): independent verification between a research agent, an engineering agent and you
 - [Evidence verification](docs/EVIDENCE_VERIFICATION.md)
 - [Architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md)
 - [Operational pilot guide](docs/PILOT.md)

@@ -80,7 +80,7 @@ def test_install_instructions_use_this_source(doc):
         assert REPO_GIT + '"' in line, f"{doc}: install must come from this repository: {line}"
 
 
-@pytest.mark.parametrize("doc", INSTALL_DOCS + ["docs/SKILLS_SH.md", "docs/SPECIFICATION.md"])
+@pytest.mark.parametrize("doc", INSTALL_DOCS + ["docs/SKILLS_SH.md", "docs/SPECIFICATION.md", "docs/AGENT_WORKFLOW.md"])
 def test_documented_commands_and_flags_exist(doc):
     commands = _commands()
     text = _text(doc).replace("\\\n", " ")
