@@ -1,26 +1,119 @@
 # VATA Sentinel
 
-**Autonomous, evidence-qualified AI security investigation agent for MCP and AI agent security events.**
+[![CI](https://github.com/LHMisme420/vata-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/LHMisme420/vata-sentinel/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/vata-sentinel)](https://pypi.org/project/vata-sentinel/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-VATA Sentinel integrates with the real [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan) and [MCP-SIU](https://github.com/LHMisme420/mcp-siu) toolchains through authorized, read-only adapters, enforces strict prompt-injection and target-scope boundaries, qualifies every claim into `SUPPORTED`, `CONTRADICTED`, or `NOT_ESTABLISHED` with provenance and limitations, and outputs JSON-Schema-validated, Ed25519-signed investigation reports compatible with `mcp-siu-opsign`.
+**Evidence-qualified security investigations for MCP and AI agent incidents.**
 
-## Operational pilot — VATA Sentinel v0.5.0
+VATA Sentinel takes the evidence you already have about an MCP or AI agent incident, such as scanner reports, traffic logs and canary hits, and decides what that evidence actually supports. Every claim ends up `SUPPORTED`, `CONTRADICTED` or `NOT_ESTABLISHED`, with the evidence behind it and its limitations. The result is a signed report that anyone holding your public key can verify.
 
-**Available for supervised, read-only evaluation; independent operational validation pending.**
+It is a read-only command-line tool. It does not block traffic or take actions for you.
 
-VATA separates a model's recommendation from the independent evidence required to qualify that recommendation. The deterministic gate checks signed incident reviews against trusted event, host, tenant, action, time window and requested decision. It does not execute actions or replace the customer's authorization controls.
+## Quickstart
 
-- [Operational pilot guide](docs/PILOT.md): inputs, review/key ownership, two-week evaluation, scoring, deliverables and limitations.
-- [Release downloads](https://github.com/LHMisme420/vata-sentinel/releases): wheel, source distribution and checksum manifest.
-- [Single-use workflow overrides and review behavior indicators](OVERRIDES.md): action-bound signed approvals, single-use ledger, independent access receipts, access-to-approval intervals and rolling approval frequency.
-- [Gate contract](#deterministic-evidence-applicability-gate) and [regression tests](tests/test_applicability.py).
-- [Historical technical validation](docs/VALIDATION.md): archived v0.1.0 results, not a production benchmark.
+Requires Python 3.11 or newer.
 
-Use the pinned release artifacts for reproducible evaluation. The override path does not bypass the hard decision gate; actual access instrumentation, execution integration and production validation are still required.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install "vata-sentinel[platform]"
+vata-sentinel --version
+```
 
-For the proposed pilot, run the gate on deidentified historical incident records with independently authorized reviews; no model calls, production writes or customer credentials are required. Operator-supplied synthetic retrospective replay results (94/94 mismatched consequential recommendations blocked; 48/48 matched preserved) motivate this control, not a claim of production efficacy.
+The `platform` extra installs [MCP-SIU](https://github.com/LHMisme420/mcp-siu) and [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan), which analyze traffic and verify scanner reports. Without it, claims that depend on them stay `NOT_ESTABLISHED`.
 
-## Core Components
+To install the latest code from GitHub instead:
+
+```bash
+python3 -m pip install "vata-sentinel[platform] @ git+https://github.com/LHMisme420/vata-sentinel.git"
+```
+
+### Run the demo
+
+The package ships a synthetic incident. The demo runs offline and needs no API key.
+
+```bash
+vata-sentinel demo --out-dir demo_run
+```
+
+You should see these verdicts:
+
+| Claim | Verdict | What it shows |
+|---|---|---|
+| CLAIM-01 | `SUPPORTED` | A verified scanner report shows an unauthenticated MCP endpoint. |
+| CLAIM-02 | `SUPPORTED` | Traffic logs show a probing pattern. |
+| CLAIM-03 | `CONTRADICTED` | A report claimed to be clean was tampered with. |
+| CLAIM-04 | `NOT_ESTABLISHED` | No evidence supports an attribution claim, so VATA abstains. |
+
+### Sign and verify your own report
+
+```bash
+vata-sentinel keygen --out-dir keys --key-id operator-1
+vata-sentinel export-demo --out-dir example
+vata-sentinel investigate example/incident_manifest.json \
+  --sign-key keys/operator.key --key-id operator-1 \
+  --case-dir case-001 > /dev/null
+vata-sentinel verify --case-dir case-001 --pub keys/operator.pub.json
+vata-sentinel export-sarif case-001/signed_investigation_report.json --out case-001.sarif
+```
+
+`verify` exits `0` when the bundle, schema, digest and signature all check out, and `20` when verification fails. Keep `keys/operator.key` private. The keys inside `example/` are public demo keys.
+
+## What it does
+
+| Task | Command |
+|---|---|
+| Investigate an incident and sign the result | `investigate` |
+| Verify a report or case bundle | `verify`, `verify-report` |
+| Check that a signed review covers a proposed action | `gate-action` |
+| Draft, backtest and approve detection rules | `draft-rule`, `test-rule`, `approve-rule` |
+| Group related clients into campaigns | `campaigns` |
+| Track analyst feedback on findings | `feedback-record`, `feedback-summary` |
+| Get advisory response recommendations | `recommend` |
+| Explain new MCP auth issues in CI | `explain-authscan` |
+| Pin a reviewed agent skill and diff later updates | `record-skills-sh-audit`, `verify-skills-sh`, `diff-skills-sh` |
+| Export results to SARIF | `export-sarif` |
+
+Run `vata-sentinel --help` or `vata-sentinel <command> --help` for every option.
+
+## Where it fits
+
+Most MCP security tools scan servers and skills for weaknesses or sit in front of traffic to enforce policy. VATA Sentinel works after that: it weighs the evidence those tools produce and records a conclusion that can be checked later. Use it alongside a scanner or gateway, not instead of one.
+
+## Documentation
+
+- [Operator quickstart](docs/OPERATOR_QUICKSTART.md): installation, workflows and exit codes
+- [Report and evidence specification](docs/SPECIFICATION.md): the input and output formats
+- [Integrations](docs/INTEGRATIONS.md): GitHub Actions, SARIF and the Python API
+- [skills.sh skill provenance](docs/SKILLS_SH.md)
+- [Evidence verification](docs/EVIDENCE_VERIFICATION.md)
+- [Architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md)
+- [Operational pilot guide](docs/PILOT.md)
+- [Single-use workflow overrides](OVERRIDES.md)
+- [Changelog](CHANGELOG.md)
+
+## Status
+
+VATA Sentinel is pre-1.0. It is available for supervised, read-only evaluation, and independent operational validation is pending. The [historical validation package](docs/VALIDATION.md) covers v0.1.0 and is not a production benchmark. Operator-supplied synthetic replay results for the action gate (94/94 mismatched consequential recommendations blocked; 48/48 matched preserved) motivated that control and do not show production efficacy.
+
+## Run your own investigation
+
+Copy `example/incident_manifest.json`, point its `artifacts` at your own evidence, and list the claims you want checked. The [specification](docs/SPECIFICATION.md#incident-manifest) describes each field.
+
+```bash
+vata-sentinel investigate incident_manifest.json \
+  --sign-key keys/operator.key --key-id operator-1 \
+  --out-json report.json --out-md summary.md --strict-exit-codes
+```
+
+With `--strict-exit-codes`, the command exits `5` if any claim is `CONTRADICTED` and `4` if any is `NOT_ESTABLISHED`.
+
+The default planner is deterministic and offline. `--provider grok` uses the xAI API instead and reads `XAI_API_KEY` from the environment. Either way, verdicts come from the deterministic qualification engine.
+
+Only list live targets you are authorized to scan.
+
+## Core components
 
 1. **Autonomous Investigation Orchestrator** (`src/vata_sentinel/orchestrator/agent.py`) — Bounded LLM investigation loop with step, tool-call, token, and wall-clock budgets plus deterministic termination and allowlisted read-only tool dispatch.
 2. **LLM Provider Abstraction** (`src/vata_sentinel/llm/`) — Pluggable interface supporting:
@@ -29,96 +122,6 @@ For the proposed pilot, run the gate on deidentified historical incident records
 3. **MCP AuthScan Adapter** (`src/vata_sentinel/adapters/authscan.py`) — Read-only adapter aligned with real `mcp-authscan` CLI flags (`--json`, `--contact`, `--authorized-by`, `--auth-basis`, `--allow-host`, `--allow-private`), exit codes (`0, 1, 2, 3, 4, 5, 6`), and `schema_version: 3` JSON reports.
 4. **MCP-SIU Adapter** (`src/vata_sentinel/adapters/siu.py`) — Wraps real `mcp-siu` (`python -m mcp_siu`), `mcp-siu-traffic` (`python -m mcp_siu.traffic`), and `mcp-siu-canary` (`python -m mcp_siu.canary`), with fail-closed cryptographic and structural tamper detection.
 5. **Evidence Qualification Engine & Signed Reporting** (`src/vata_sentinel/qualification/`, `src/vata_sentinel/reporting/`) — Strictly enforces epistemic qualification rules, validates against `schemas/investigation_report.schema.json`, computes canonical SHA-256 digests, and signs/verifies with Ed25519 (`operator_signature` wire-compatible with `mcp-siu-opsign`).
-
-## Quickstart (source checkout for reproducible demos)
-
-```bash
-git clone https://github.com/LHMisme420/vata-sentinel.git
-cd vata-sentinel
-git checkout v0.5.0
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-## Generate / Refresh the Synthetic Incident Dataset
-
-```bash
-python examples/synthetic_incident/build_dataset.py
-```
-
-## Run the Competition Demo
-
-```bash
-python scripts/run_demo.py
-```
-
-Or directly via the CLI:
-
-```bash
-vata-sentinel demo --provider deterministic --out-dir demo_output
-```
-
-## Run a Custom Investigation
-
-```bash
-# Offline deterministic mode
-vata-sentinel investigate examples/synthetic_incident/incident_manifest.json \
-  --provider deterministic \
-  --sign-key examples/synthetic_incident/keys/operator.key \
-  --key-id vata-demo-operator-1 \
-  --out-json demo_output/custom_report.json \
-  --out-md demo_output/custom_summary.md
-
-# Live xAI Grok mode (requires XAI_API_KEY)
-export XAI_API_KEY="your-xai-api-key"
-export XAI_MODEL="grok-3-mini"
-vata-sentinel investigate examples/synthetic_incident/incident_manifest.json \
-  --provider grok \
-  --sign-key examples/synthetic_incident/keys/operator.key \
-  --key-id vata-demo-operator-1 \
-  --out-json demo_output/grok_report.json
-```
-
-## Verify a Signed Report (Fail-Closed)
-
-```bash
-vata-sentinel verify-report demo_output/signed_investigation_report.json \
-  --pub examples/synthetic_incident/keys/operator.pub.json
-```
-
-Exit code `0` means schema, canonical `report_sha256`, and Ed25519 `operator_signature` all passed against the trusted public key. Any alteration, forged signature, unknown `key_id`, or missing signature exits `20`.
-
-## Run the Test Suite
-
-```bash
-pytest -v
-```
-
-`mcp-siu` (>=0.28.1) and `mcp-authscan` (>=1.1.61) are optional platform integrations, available as the `platform` extra (`pip install "vata-sentinel[platform]"`). Sentinel loads them only from installed distributions in its own Python environment; source checkouts, `MCP_SIU_PATH` and `PYTHONPATH` are not used.
-
-- Repository development install (`pip install -e ".[dev]"`) without those distributions: `44 passed, 41 skipped` at RC3. Tests that execute real installed mcp-siu skip, including the 11 tests that need the authoritative `mcp_authscan.verify` engine (>=1.1.61). A skipped test is not a passed test.
-- Clean isolated install of the RC3 wheels plus the RC3 `mcp-siu` 0.27.0 build (from `8874a203`; not the PyPI `0.27.0` release) and `mcp-authscan==1.1.61`, run outside the source tree: `85 passed, 0 skipped`.
-
-## External Validation Package
-
-- [docs/VALIDATION.md](docs/VALIDATION.md) — historical v0.1.0 architecture, threat model, security boundaries, qualification rules, test/CI results, and limitations.
-- [validation/](validation/) — archived live Grok signed report, public verification key, checksums, and redacted live-run transcript.
-- `bash scripts/reproduce_validation.sh` — one-command offline reproduction: verifies the archived live report, reruns the deterministic investigation, verifies it, and shows a one-byte tamper being rejected.
-
-This package enables independent reproduction; it has so far only been reproduced in the development environment and on GitHub Actions CI.
-
-## Security Notice
-
-The keypair under `examples/synthetic_incident/keys/` is a **demo-only deterministic test keypair** created for offline reproducible verification. In production, private signing keys must reside in an HSM/KMS or hardware-backed vault and must never be committed to source control.
-
-### Demo-only key files
-
-- `examples/synthetic_incident/keys/operator.key` — **DEMO-ONLY private key** (Ed25519).
-- `examples/synthetic_incident/keys/operator.pub.json` — DEMO-ONLY operator public key.
-- `examples/synthetic_incident/keys/honeypot.pub.json` — DEMO-ONLY honeypot/canary public key.
-
-All three are synthetic test keys used only for reproducible offline demo verification. They must never be used in production. See [SECURITY.md](SECURITY.md).
 
 ## Deterministic evidence applicability gate
 
@@ -197,13 +200,13 @@ investigation behavior and report verification remain unchanged.
 
 ## skills.sh skill provenance
 
-`vata-sentinel verify-skills-sh` is a read-only pre-run check that a GitHub-hosted skills.sh skill still matches a signed audit record for one exact commit. See [docs/SKILLS_SH.md](docs/SKILLS_SH.md).
+`record-skills-sh-audit` signs a record of one exact commit of a GitHub-hosted skills.sh skill. `verify-skills-sh` checks that the current files still match it, and `diff-skills-sh` shows what changed, line by line. See [docs/SKILLS_SH.md](docs/SKILLS_SH.md).
 
 ## Pre-deployment MCP auth scan (CI)
 
 `.github/workflows/mcp-predeploy-authscan.yml` runs on pull requests that change
 MCP configuration files, repository code (`src/**`, `scripts/**`, `pyproject.toml`),
-or the workflow itself, and can be called with `workflow_call`.
+or the workflow itself, and can be called with `workflow_call`. Callers in other repositories must set `vata_ref` to a VATA Sentinel commit SHA or tag. For static checks, the [GitHub Action](docs/INTEGRATIONS.md#github-action) is simpler.
 
 - By default on pull requests (`scan_mode=static`), it runs `mcp-authscan`'s
   local static source scanner against the repository's actual code and MCP
@@ -239,3 +242,29 @@ or the workflow itself, and can be called with `workflow_call`.
 Observed locally with mcp-authscan 1.1.61: secure loopback server, scanner exit 5
 (`not_observed_present`, 0 findings), job exit 0; insecure loopback server,
 scanner exit 1 (3 HIGH findings including ZERO-AUTH), job exit 4.
+
+## Development
+
+```bash
+git clone https://github.com/LHMisme420/vata-sentinel.git
+cd vata-sentinel
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -e ".[dev,platform]"
+python3 -m pytest
+python3 scripts/run_demo.py
+```
+
+Without the `platform` extra, tests that need MCP-SIU are skipped. `bash scripts/reproduce_validation.sh` reruns the archived v0.1.0 validation.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The key material under `examples/synthetic_incident/keys/` is demo-only and must never be used in production.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE)

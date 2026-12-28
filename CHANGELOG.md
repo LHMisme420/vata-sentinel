@@ -5,11 +5,20 @@ All notable changes to VATA Sentinel are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `vata-sentinel --version`, `keygen` to create a signing key and keyring, and `export-demo` to copy the bundled synthetic incident.
+- SARIF 2.1.0 export through `export-sarif` and `explain-authscan --out-sarif`.
+- A GitHub Action (`action.yml`) that runs the static pre-deployment check in other repositories.
+- `diff-skills-sh`, a read-only line-by-line diff between a reviewed skills.sh skill and its current files.
+- A `LICENSE` file for the MIT license the package already declared, plus package metadata and project links.
+- [Report and evidence specification](docs/SPECIFICATION.md), [integrations guide](docs/INTEGRATIONS.md), [contributing guide](CONTRIBUTING.md), code of conduct, and issue and pull request templates.
 - skills.sh adapter for GitHub-hosted skills: read-only `inspect-skills-sh`, `record-skills-sh-audit` to sign an operator-attested record of one exact commit and its files, and the read-only pre-run check `verify-skills-sh`. skills.sh audit data is advisory only because it does not identify the audited commit. See [docs/SKILLS_SH.md](docs/SKILLS_SH.md).
 - Read-only `vata-sentinel verify-skill-bundle` command. It checks that a skill bundle matches a manifest signed by a trusted Ed25519 key, including hidden files and `node_modules`, and rejects symlinks and special files. `SUPPORTED` means the bytes match the signed manifest only; it does not mean the content is benign or was executed.
 - Opt-in claim type `declared_observed_consistency`, which compares declared labels with observed values in verified evidence. A record's own `supports_claim_id` signal cannot make such a claim `SUPPORTED`. Other claim types are unchanged.
 
 ### Changed
+- The pre-deployment workflow needs a `vata_ref` input when called from another repository, and installs that VATA Sentinel revision instead of the caller's code.
+- The README has a quickstart that works from an installed package, and operator docs no longer point to old releases or local development paths.
+- `SECURITY.md` describes private vulnerability reporting.
 - Case-bundle verification (`vata-sentinel verify --case-dir`) now rejects any file, symlink or special file in the bundle directory that `SHA256SUMS.txt` does not list. Bundles that carry extra files, such as analyst notes added after signing, now fail verification.
 - An invalid case bundle now reports top-level `trust_level: VERIFICATION_FAILED` instead of possibly repeating the inner signed report's `CRYPTOGRAPHICALLY_VERIFIED`. The inner result remains in `report_verification.trust_level`. Exit codes are unchanged.
 - `scripts/ci_predeploy_scan.py` prefers an `mcp-authscan` installed next to the running Python interpreter over one found earlier on `PATH`. An explicit `AUTHSCAN_BIN` still takes precedence. The scan status records the resolved scanner and its source.

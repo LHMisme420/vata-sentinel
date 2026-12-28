@@ -1,3 +1,21 @@
+# Security Policy
+
+## Reporting a vulnerability
+
+Please do not open a public issue for a suspected vulnerability.
+
+Report it privately through [GitHub private vulnerability reporting](https://github.com/LHMisme420/vata-sentinel/security/advisories/new). If that form is unavailable, open an issue that asks for a private contact and contains no details.
+
+Include the affected version, the steps to reproduce, and the impact you expect. Use synthetic data in your report. The maintainer will acknowledge the report, work on a fix, and agree with you on when to disclose it.
+
+## Supported versions
+
+Security fixes go into the latest release.
+
+## Scope
+
+In scope are flaws in VATA Sentinel itself, such as a way to make unverified evidence `SUPPORTED`, to pass signature verification with an untrusted key, or to escape the read-only and target-scope boundaries. Report problems in mcp-siu or mcp-authscan to those projects.
+
 # Security Notes for VATA Sentinel
 
 ## Demo-only cryptographic keys
@@ -17,7 +35,3 @@ In production, private signing keys must be held in an HSM/KMS or other hardware
 ## API keys
 
 No API keys are committed to this repository. The optional live Grok provider (`GrokLLMProvider`) reads `XAI_API_KEY` from the environment at runtime. The shipped competition demo runs with `DeterministicDemoProvider` and does not call the Grok API.
-
-## Reporting issues
-
-Please report suspected security issues to the repository maintainer (GitHub: `LHMisme420`) rather than opening a public issue with sensitive details.

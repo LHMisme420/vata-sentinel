@@ -1,4 +1,4 @@
-# VATA Sentinel v0.3.0 — Operational pilot guide
+# VATA Sentinel — Operational pilot guide
 
 **Status:** Available for a supervised, read-only evaluation. Independent operational validation is pending. This guide is a proposed pilot protocol, not a customer endorsement, certification or production authorization.
 
@@ -25,17 +25,18 @@ Identifiers must be canonical, opaque and case-sensitive. The model cannot const
 
 ## Install and run
 
-Use the immutable [v0.3.0 release](https://github.com/LHMisme420/vata-sentinel/releases/tag/v0.3.0). Download the wheel and its SHA256SUMS from that release; confirm the wheel checksum before installation. Python >=3.11 is required. The standalone gate does not require MCP AuthScan, MCP-SIU or an LLM API key.
+Pick one immutable release from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) and keep it for the whole pilot. Download the wheel and its SHA256SUMS from that release; confirm the wheel checksum before installation. Python >=3.11 is required. The standalone gate does not require MCP AuthScan, MCP-SIU or an LLM API key.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./vata_sentinel-0.3.0-py3-none-any.whl
-python -c 'import importlib.metadata as m; assert m.version("vata-sentinel") == "0.3.0"'
+sha256sum -c SHA256SUMS
+python3 -m pip install ./vata_sentinel-*-py3-none-any.whl
+python3 -c 'import importlib.metadata as m; print(m.version("vata-sentinel"))'
 vata-sentinel gate-action --help
 ```
 
-See the [release-tagged gate contract](https://github.com/LHMisme420/vata-sentinel/blob/v0.3.0/README.md#deterministic-evidence-applicability-gate) for the exact input JSON, signing helper and public-key map format.
+See the [gate contract](../README.md#deterministic-evidence-applicability-gate) for the exact input JSON, signing helper and public-key map format.
 
 For current, independently signed reviews:
 ```bash
