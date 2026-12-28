@@ -13,7 +13,7 @@ from vata_sentinel import __version__, cli
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL_DOCS = ["README.md", "docs/OPERATOR_QUICKSTART.md", "docs/INTEGRATIONS.md"]
-REPO_GIT = "git+https://github.com/LHMisme420/vata-sentinel.git"
+MIN_INSTALL = "0.8.0"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -73,11 +73,14 @@ def test_readme_dependency_floors_match_package():
 
 
 @pytest.mark.parametrize("doc", INSTALL_DOCS)
-def test_install_instructions_use_this_source(doc):
+def test_install_instructions_require_documented_release(doc):
     installs = [l.strip() for l in _text(doc).splitlines() if "pip install" in l and "vata-sentinel" in l]
     assert installs, f"{doc} has no install command"
     for line in installs:
-        assert REPO_GIT + '"' in line, f"{doc}: install must come from this repository: {line}"
+        m = re.search(r'"vata-sentinel\[platform\]>=(\d+\.\d+\.\d+)"', line)
+        assert m, f"{doc}: install must set a minimum version: {line}"
+        as_tuple = lambda v: tuple(int(x) for x in v.split("."))
+        assert as_tuple(MIN_INSTALL) <= as_tuple(m.group(1)) <= as_tuple(__version__), f"{doc}: {line}"
 
 
 @pytest.mark.parametrize("doc", INSTALL_DOCS + ["docs/SKILLS_SH.md", "docs/SPECIFICATION.md", "docs/AGENT_WORKFLOW.md"])

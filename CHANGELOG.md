@@ -4,6 +4,8 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-28
+
 ### Added
 - `verify-change`, `sign-observation`, `approve-change` and `check-approval` for independently verifying an engineering agent's change before a person approves it, with a synthetic demo in `vata_sentinel.workflow_demo`. See [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md).
 - `vata-sentinel --version`, `keygen` to create a signing key and keyring, and `export-demo` to copy the bundled synthetic incident.
@@ -18,7 +20,7 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ### Changed
 - The pre-deployment workflow needs a `vata_ref` input when called from another repository, and installs that VATA Sentinel revision instead of the caller's code.
-- The README has a quickstart that installs from this repository, so the documented commands are present, and operator docs no longer point to old releases or local development paths.
+- The README has a quickstart that installs 0.8.0 or later from PyPI, so the documented commands are present, and operator docs no longer point to old releases or local development paths.
 - `SECURITY.md` describes private vulnerability reporting.
 - Case-bundle verification (`vata-sentinel verify --case-dir`) now rejects any file, symlink or special file in the bundle directory that `SHA256SUMS.txt` does not list. Bundles that carry extra files, such as analyst notes added after signing, now fail verification.
 - An invalid case bundle now reports top-level `trust_level: VERIFICATION_FAILED` instead of possibly repeating the inner signed report's `CRYPTOGRAPHICALLY_VERIFIED`. The inner result remains in `report_verification.trust_level`. Exit codes are unchanged.
