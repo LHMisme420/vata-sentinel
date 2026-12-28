@@ -121,6 +121,8 @@ The bundle directory must contain `bundle-manifest.json` (a JSON object whose `f
 
 A provenance match shows only that the bytes equal the attested bytes. It does not show that the content is benign or that any agent executed it.
 
+For real GitHub-hosted skills.sh skills, use `inspect-skills-sh`, `record-skills-sh-audit` and `verify-skills-sh`. See [SKILLS_SH.md](SKILLS_SH.md).
+
 ## Declared labels vs observed evidence (opt-in claim type)
 
 A claim with `claim_type` `declared_observed_consistency` is qualified by comparing declared labels with observed values. Put the declared labels in the claim's `parameters.declared`. Each evidence record may carry `details.declared` and `details.observed`.
