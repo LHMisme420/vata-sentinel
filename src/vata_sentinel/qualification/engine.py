@@ -24,6 +24,26 @@ from vata_sentinel.models import (
 DECLARED_OBSERVED_CLAIM_TYPE = "declared_observed_consistency"
 
 
+def _same_declared_value(observed: Any, declared: Any) -> bool:
+    """Strict comparison: JSON true/false never equals 1/0, and types must match."""
+    if isinstance(observed, bool) != isinstance(declared, bool):
+        return False
+    if type(observed) is not type(declared) and not (
+        isinstance(observed, (int, float)) and isinstance(declared, (int, float))
+        and not isinstance(observed, bool) and not isinstance(declared, bool)
+    ):
+        return False
+    if isinstance(observed, dict) and isinstance(declared, dict):
+        return observed.keys() == declared.keys() and all(
+            _same_declared_value(observed[k], declared[k]) for k in observed
+        )
+    if isinstance(observed, list) and isinstance(declared, list):
+        return len(observed) == len(declared) and all(
+            _same_declared_value(a, b) for a, b in zip(observed, declared)
+        )
+    return bool(observed == declared)
+
+
 class EvidenceQualificationEngine:
     """Qualifies investigation claims strictly from verified evidence records."""
 
@@ -604,9 +624,13 @@ class EvidenceQualificationEngine:
 
         Only claims of type ``declared_observed_consistency`` use this rule. The claim's
         ``parameters["declared"]`` holds the declared labels. Each selected evidence record may carry
-        ``details["declared"]`` and ``details["observed"]``. A record's own ``supports_claim_id`` or
-        ``contradicts_claim_id`` signal is ignored for this claim type: support must come from the
-        comparison itself.
+        ``details["declared"]`` and ``details["observed"]``. A record's own ``supports_claim_id``
+        signal is ignored for this claim type: support must come from the comparison itself.
+
+        When the claim sets no ``expected_artifact``, only records that carry ``details.declared`` or
+        ``details.observed`` are compared, so unrelated records collected for other claims do not
+        turn a comparison into a gap. When ``expected_artifact`` is set, every selected record is
+        compared and a selected record without an observation is a gap.
 
         - CONTRADICTED: a VERIFIED record observes a declared field with a different value.
         - NOT_ESTABLISHED: no declared labels, no usable record, record not VERIFIED, observation
@@ -616,6 +640,11 @@ class EvidenceQualificationEngine:
         selected, ambig_notes = self._select_for_claim(claim, list(evidence_records), evidence_records)
         if ambig_notes:
             return self._ambiguous_finding(claim, ambig_notes)
+        if not claim.expected_artifact:
+            selected = [
+                e for e in selected
+                if isinstance(e.details, dict) and ("declared" in e.details or "observed" in e.details)
+            ]
         declared = claim.parameters.get("declared") if isinstance(claim.parameters, dict) else None
         if not isinstance(declared, dict) or not declared:
             declared = None
@@ -656,10 +685,23 @@ class EvidenceQualificationEngine:
             for field_name, value in declared.items():
                 if field_name not in observed:
                     gaps.append(f"{rec.evidence_id} did not observe declared field {field_name!r}")
-                elif observed[field_name] != value:
+                elif not _same_declared_value(observed[field_name], value):
                     conflicts.append(
                         f"{rec.evidence_id}: declared {field_name}={value!r}, observed {observed[field_name]!r}"
                     )
+        # An explicit verified contradiction of this claim is never overridden by agreement.
+        explicit_contradictions = [
+            rec.evidence_id for rec in selected
+            if rec.verification_status == VerificationStatus.VERIFIED
+            and isinstance(rec.details, dict)
+            and rec.details.get("contradicts_claim_id") == claim.claim_id
+        ]
+        if explicit_contradictions and not conflicts:
+            return finding(
+                ClaimVerdict.CONTRADICTED,
+                "Verified evidence explicitly contradicts this claim: "
+                + ", ".join(explicit_contradictions) + ".",
+            )
         if conflicts:
             return finding(ClaimVerdict.CONTRADICTED,
                            "Observed evidence conflicts with the declared label(s): " + "; ".join(conflicts) + ".",

@@ -85,3 +85,20 @@ def test_generic_claims_keep_existing_behavior(details, status, expected):
 def test_unknown_claim_type_still_uses_generic_rule():
     c = InvestigationClaim("G1", "Generic claim.", "declared_label_consistency")
     assert verdict(c, [rec({"supports_claim_id": "G1", "declared": {"tool": "a"}, "observed": {"tool": "b"}})]) == ClaimVerdict.SUPPORTED
+
+
+def test_unrelated_record_without_comparison_details_is_ignored():
+    good = rec({"observed": {"tool": "read_file"}}, ev_id="EV-A")
+    unrelated = rec({"note": "collected for another claim"}, ev_id="EV-B")
+    assert verdict(claim({"tool": "read_file"}), [good, unrelated]) == ClaimVerdict.SUPPORTED
+
+
+def test_boolean_declared_value_does_not_match_integer():
+    c = claim({"operator": True})
+    assert verdict(c, [rec({"observed": {"operator": 1}})]) == ClaimVerdict.CONTRADICTED
+    assert verdict(c, [rec({"observed": {"operator": True}})]) == ClaimVerdict.SUPPORTED
+
+
+def test_verified_explicit_contradiction_is_not_overridden_by_agreement():
+    r = rec({"observed": {"tool": "read_file"}, "contradicts_claim_id": "C-DO"})
+    assert verdict(claim({"tool": "read_file"}), [r]) == ClaimVerdict.CONTRADICTED

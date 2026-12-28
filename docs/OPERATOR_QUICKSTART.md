@@ -129,4 +129,6 @@ A claim with `claim_type` `declared_observed_consistency` is qualified by compar
 - `NOT_ESTABLISHED`: declared labels are missing, no record is associated, a record is not VERIFIED, the observation is missing, or a declared field was not observed.
 - `SUPPORTED`: every associated record is VERIFIED and observes every declared field with the same value.
 
-For this claim type, a record's own `supports_claim_id` signal cannot make the claim SUPPORTED. Other claim types keep their previous behavior, including generic claims that rely on `supports_claim_id`.
+For this claim type, a record's own `supports_claim_id` signal cannot make the claim SUPPORTED. A VERIFIED record whose `contradicts_claim_id` names the claim makes it `CONTRADICTED`. Values are compared strictly, so JSON `true`/`false` never matches `1`/`0`.
+
+If the claim sets no `expected_artifact`, only evidence records that carry `details.declared` or `details.observed` are compared. If it sets `expected_artifact`, every selected record is compared, and a selected record without an observation leaves the claim `NOT_ESTABLISHED`. Other claim types keep their previous behavior, including generic claims that rely on `supports_claim_id`.

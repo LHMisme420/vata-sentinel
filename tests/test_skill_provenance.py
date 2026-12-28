@@ -134,3 +134,25 @@ def test_check_does_not_modify_bundle(tmp_path: Path) -> None:
     _cli(b, pub)
     after = sorted((p.relative_to(b).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()) for p in b.rglob("*") if p.is_file())
     assert before == after
+
+
+def test_symlinked_manifest_or_envelope_not_established(tmp_path: Path) -> None:
+    trusted, _, pub = _setup(tmp_path)
+    for name in ("bundle-manifest.json", "bundle-envelope.json"):
+        b = _make(tmp_path, "sym-" + name, signer=trusted)
+        outside = tmp_path / ("outside-" + name)
+        outside.write_bytes((b / name).read_bytes())
+        (b / name).unlink()
+        os.symlink(outside, b / name)
+        r = check_skill_bundle(b, {KEY_ID: _b64(_raw_pub(trusted))})
+        assert r["verdict"] == "NOT_ESTABLISHED", name
+        assert _cli(b, pub) == EXIT_VERDICT_ABSTAINED
+
+
+def test_special_file_not_established_without_blocking(tmp_path: Path) -> None:
+    trusted, _, pub = _setup(tmp_path)
+    b = _make(tmp_path, "fifo", signer=trusted)
+    os.mkfifo(b / "pipe")
+    r = check_skill_bundle(b, {KEY_ID: _b64(_raw_pub(trusted))})
+    assert r["verdict"] == "NOT_ESTABLISHED"
+    assert _cli(b, pub) == EXIT_VERDICT_ABSTAINED

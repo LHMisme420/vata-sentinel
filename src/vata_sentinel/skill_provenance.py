@@ -11,7 +11,7 @@ A provenance match says installed bytes equal attested bytes. It never says the 
 Nothing in a bundle is executed or imported.
 """
 from __future__ import annotations
-import base64, hashlib, json, os, sys
+import base64, hashlib, json, os, stat
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.exceptions import InvalidSignature
@@ -45,9 +45,17 @@ def list_files(bundle: Path) -> dict[str, str]:
             p = Path(dirpath) / fn
             rel = p.relative_to(bundle).as_posix()
             if rel in ("bundle-manifest.json", "bundle-envelope.json"):
+                # The manifest and envelope are checked separately; a symlink or special
+                # file under either name is still rejected rather than silently skipped.
+                mode = p.lstat().st_mode
+                if not stat.S_ISREG(mode):
+                    raise ValueError(f"symlink or special file in bundle: {rel}")
                 continue
             if p.is_symlink():
                 raise ValueError(f"symlink in bundle: {rel}")
+            if not stat.S_ISREG(p.lstat().st_mode):
+                # Opening a FIFO or device could block; never read non-regular files.
+                raise ValueError(f"special file in bundle: {rel}")
             out[rel] = sha(p)
     return out
 
@@ -58,8 +66,12 @@ def check_skill_bundle(bundle: Path, trusted_keys: dict[str, str]) -> dict:
     if not bundle.is_dir():
         return done("NOT_ESTABLISHED", "BUNDLE_UNREADABLE")
     mp, ep = bundle / "bundle-manifest.json", bundle / "bundle-envelope.json"
+    if mp.is_symlink() or ep.is_symlink():
+        return done("NOT_ESTABLISHED", "SYMLINK_MANIFEST_OR_ENVELOPE")
     if not mp.is_file():
         return done("NOT_ESTABLISHED", "MANIFEST_MISSING")
+    if not stat.S_ISREG(mp.lstat().st_mode) or (ep.exists() and not stat.S_ISREG(ep.lstat().st_mode)):
+        return done("NOT_ESTABLISHED", "MANIFEST_OR_ENVELOPE_NOT_REGULAR_FILE")
     try:
         manifest_bytes = mp.read_bytes()
         manifest = json.loads(manifest_bytes)
