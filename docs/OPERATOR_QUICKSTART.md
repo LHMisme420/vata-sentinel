@@ -120,3 +120,13 @@ The bundle directory must contain `bundle-manifest.json` (a JSON object whose `f
 | `NOT_ESTABLISHED` | 4 | Unsigned, untrusted or invalid signature, malformed or unsafe manifest, symlink, or unreadable bundle. |
 
 A provenance match shows only that the bytes equal the attested bytes. It does not show that the content is benign or that any agent executed it.
+
+## Declared labels vs observed evidence (opt-in claim type)
+
+A claim with `claim_type` `declared_observed_consistency` is qualified by comparing declared labels with observed values. Put the declared labels in the claim's `parameters.declared`. Each evidence record may carry `details.declared` and `details.observed`.
+
+- `CONTRADICTED`: a VERIFIED record observes a declared field with a different value.
+- `NOT_ESTABLISHED`: declared labels are missing, no record is associated, a record is not VERIFIED, the observation is missing, or a declared field was not observed.
+- `SUPPORTED`: every associated record is VERIFIED and observes every declared field with the same value.
+
+For this claim type, a record's own `supports_claim_id` signal cannot make the claim SUPPORTED. Other claim types keep their previous behavior, including generic claims that rely on `supports_claim_id`.

@@ -21,6 +21,9 @@ from vata_sentinel.models import (
 )
 
 
+DECLARED_OBSERVED_CLAIM_TYPE = "declared_observed_consistency"
+
+
 class EvidenceQualificationEngine:
     """Qualifies investigation claims strictly from verified evidence records."""
 
@@ -194,6 +197,8 @@ class EvidenceQualificationEngine:
             return self._qualify_d1_token_cryptographic_validity(claim, evidence_records)
         if ctype == "attribution":
             return self._qualify_attribution(claim, evidence_records)
+        if ctype == DECLARED_OBSERVED_CLAIM_TYPE:
+            return self._qualify_declared_observed(claim, evidence_records)
         return self._qualify_generic(claim, evidence_records)
 
     def _qualify_authscan_finding(
@@ -589,6 +594,84 @@ class EvidenceQualificationEngine:
                 "MCP-SIU traffic and canary artifacts intentionally do not establish operator attribution.",
             ],
         )
+
+    def _qualify_declared_observed(
+        self,
+        claim: InvestigationClaim,
+        evidence_records: list[EvidenceRecord],
+    ) -> QualifiedFinding:
+        """Opt-in comparison of declared labels with observed evidence.
+
+        Only claims of type ``declared_observed_consistency`` use this rule. The claim's
+        ``parameters["declared"]`` holds the declared labels. Each selected evidence record may carry
+        ``details["declared"]`` and ``details["observed"]``. A record's own ``supports_claim_id`` or
+        ``contradicts_claim_id`` signal is ignored for this claim type: support must come from the
+        comparison itself.
+
+        - CONTRADICTED: a VERIFIED record observes a declared field with a different value.
+        - NOT_ESTABLISHED: no declared labels, no usable record, record not VERIFIED, observation
+          missing, or a declared field not observed.
+        - SUPPORTED: every usable record is VERIFIED, observes every declared field, and all values agree.
+        """
+        selected, ambig_notes = self._select_for_claim(claim, list(evidence_records), evidence_records)
+        if ambig_notes:
+            return self._ambiguous_finding(claim, ambig_notes)
+        declared = claim.parameters.get("declared") if isinstance(claim.parameters, dict) else None
+        if not isinstance(declared, dict) or not declared:
+            declared = None
+        limitations = sorted({lim for e in selected for lim in e.limitations})
+
+        def finding(verdict, reasoning, extra=()):
+            return QualifiedFinding(
+                claim_id=claim.claim_id,
+                claim=claim.claim,
+                verdict=verdict,
+                evidence_ids=[e.evidence_id for e in selected],
+                provenance=[e.to_provenance() for e in selected],
+                reasoning=reasoning,
+                limitations=sorted(set(limitations) | set(extra)),
+            )
+
+        if not selected:
+            return finding(ClaimVerdict.NOT_ESTABLISHED, "No evidence record is associated with this claim.",
+                           ["Missing evidence is not negative evidence."])
+        conflicts, gaps = [], []
+        if declared is None:
+            # Fall back to declared labels carried by the records themselves; they must agree.
+            record_declared = [e.details.get("declared") for e in selected if isinstance(e.details, dict)]
+            record_declared = [d for d in record_declared if isinstance(d, dict) and d]
+            if record_declared and all(d == record_declared[0] for d in record_declared):
+                declared = record_declared[0]
+            else:
+                return finding(ClaimVerdict.NOT_ESTABLISHED,
+                               "No declared labels were supplied on the claim or consistently on the evidence.")
+        for rec in selected:
+            if rec.verification_status != VerificationStatus.VERIFIED:
+                gaps.append(f"{rec.evidence_id} is {rec.verification_status.value}, not VERIFIED")
+                continue
+            observed = rec.details.get("observed") if isinstance(rec.details, dict) else None
+            if not isinstance(observed, dict):
+                gaps.append(f"{rec.evidence_id} has no observation")
+                continue
+            for field_name, value in declared.items():
+                if field_name not in observed:
+                    gaps.append(f"{rec.evidence_id} did not observe declared field {field_name!r}")
+                elif observed[field_name] != value:
+                    conflicts.append(
+                        f"{rec.evidence_id}: declared {field_name}={value!r}, observed {observed[field_name]!r}"
+                    )
+        if conflicts:
+            return finding(ClaimVerdict.CONTRADICTED,
+                           "Observed evidence conflicts with the declared label(s): " + "; ".join(conflicts) + ".",
+                           ["A declared label is not an observation."])
+        if gaps:
+            return finding(ClaimVerdict.NOT_ESTABLISHED,
+                           "Declared labels could not be compared with verified observations: " + "; ".join(gaps) + ".",
+                           ["Missing or unverified observation is not support.", "Missing evidence is not negative evidence."])
+        return finding(ClaimVerdict.SUPPORTED,
+                       "Every declared label was observed with the same value in verified evidence: "
+                       + ", ".join(sorted(declared)) + ".",
+                       ["Agreement of declared and observed values does not establish that the observation is complete."])
 
     def _qualify_generic(
         self,

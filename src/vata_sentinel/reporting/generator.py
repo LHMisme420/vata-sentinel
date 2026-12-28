@@ -334,11 +334,10 @@ def verify_case_bundle(
             errors.append(f"Failed to parse or verify report: {exc}")
 
     overall_valid = manifest_ok and bool(report_verdict and report_verdict.get("valid")) and not errors
-    trust_level = (
-        "CRYPTOGRAPHICALLY_VERIFIED"
-        if overall_valid
-        else (report_verdict.get("trust_level", "VERIFICATION_FAILED") if report_verdict else "VERIFICATION_FAILED")
-    )
+    # The top-level trust_level describes the whole bundle. An invalid bundle is never reported as
+    # CRYPTOGRAPHICALLY_VERIFIED, even when the inner signed report itself verifies; that inner
+    # result stays available in report_verification.trust_level.
+    trust_level = "CRYPTOGRAPHICALLY_VERIFIED" if overall_valid else "VERIFICATION_FAILED"
     return {
         "valid": overall_valid,
         "manifest_ok": manifest_ok,
