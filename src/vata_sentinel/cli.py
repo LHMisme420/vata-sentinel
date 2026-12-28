@@ -451,6 +451,19 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--with-marketplace", action="store_true",
                     help="Also report advisory skills.sh data; it never changes the verdict.")
 
+    sd = sub.add_parser("diff-skills-sh",
+                        help="Read-only line-by-line diff between a reviewed skills.sh skill and its current files.")
+    _skills_sh_common(sd)
+    sd.add_argument("--record", type=Path, default=None, help="Signed audit record. Missing means NOT_ESTABLISHED.")
+    sd.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+    dcand = sd.add_mutually_exclusive_group()
+    dcand.add_argument("--skill-dir", type=Path, default=None, help="Compare this local installed skill directory.")
+    dcand.add_argument("--ref", default=None, help="Compare the GitHub files at this ref (default HEAD).")
+    sd.add_argument("--reviewed-dir", type=Path, default=None,
+                    help="Local copy of the reviewed files. Each file must match the signed record.")
+    sd.add_argument("--context", type=int, default=3, help="Lines of context around changes (0-50, default 3).")
+    sd.add_argument("--format", choices=["json", "text"], default="json", help="Output format (default json).")
+
     ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
     ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
     ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
@@ -760,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
             res["verdict"], EXIT_VERDICT_ABSTAINED
         )
 
-    if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh"):
+    if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh", "diff-skills-sh"):
         return _run_skills_sh(args)
 
     if args.cmd == "explain-authscan":
@@ -886,16 +899,29 @@ def _run_skills_sh(args: argparse.Namespace) -> int:
         return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
     fetch = skills_sh.make_fetcher(token)
 
-    if args.cmd == "verify-skills-sh":
+    if args.cmd in ("verify-skills-sh", "diff-skills-sh"):
         if not args.pub.is_file():
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {args.pub}")
         try:
             keys = load_public_keys(args.pub)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {args.pub}: {exc}")
-        res = skills_sh.verify_skill(args.skill, args.record, keys, skill_dir=args.skill_dir,
-                                     ref=args.ref or "HEAD", fetch=fetch, with_marketplace=args.with_marketplace)
-        print(json.dumps(res, indent=2, sort_keys=True))
+        if args.cmd == "diff-skills-sh":
+            from vata_sentinel.skills_sh_diff import diff_skill, render_diff_text
+
+            try:
+                res = diff_skill(args.skill, args.record, keys, skill_dir=args.skill_dir, ref=args.ref or "HEAD",
+                                 fetch=fetch, reviewed_dir=args.reviewed_dir, context=args.context)
+            except skills_sh.SkillsShError as exc:
+                return _emit_cli_error(EXIT_INVALID_INPUT, str(exc))
+            if args.format == "text":
+                print(render_diff_text(res), end="")
+            else:
+                print(json.dumps(res, indent=2, sort_keys=True))
+        else:
+            res = skills_sh.verify_skill(args.skill, args.record, keys, skill_dir=args.skill_dir,
+                                         ref=args.ref or "HEAD", fetch=fetch, with_marketplace=args.with_marketplace)
+            print(json.dumps(res, indent=2, sort_keys=True))
         return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED}.get(
             res["verdict"], EXIT_VERDICT_ABSTAINED
         )
