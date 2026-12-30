@@ -380,6 +380,34 @@ def main(argv: list[str] | None = None) -> int:
     vpv.add_argument("--pub", type=Path, required=True, help="Trusted Ed25519 public key JSON.")
     vpv.add_argument("--artifact", type=Path, default=None, help="Optional local artifact file to re-verify SHA-256.")
 
+    cde = sub.add_parser(
+        "combine-deployment-evidence",
+        help="Offline: combine an mcp-authscan report and a verified artifact/patched verdict into one signed record.",
+    )
+    cde.add_argument("--deployment", required=True, help="Deployment identifier.")
+    cde.add_argument("--authscan-report", type=Path, required=True, help="Path to mcp-authscan JSON report.")
+    cde.add_argument("--patched-verdict", type=Path, default=None, help="Signed vata-patched-verdict-v1 file.")
+    cde.add_argument("--artifact-verdict", type=Path, default=None, help="Signed PR #12 vata-artifact-verdict-v1 file.")
+    cde.add_argument("--artifact", type=Path, default=None, help="Local artifact file (required for --artifact-verdict; optional for --patched-verdict).")
+    cde.add_argument("--assessment", type=Path, default=None, help="Local assessment file (required for --artifact-verdict).")
+    cde.add_argument("--pub", type=Path, required=True, help="Trusted Ed25519 public key JSON for verifying input verdicts.")
+    cde.add_argument("--expected-registry", required=True, help="Expected registry HTTPS URL.")
+    cde.add_argument("--expected-repo", default=None, help="Expected source repository HTTPS URL (for --patched-verdict).")
+    cde.add_argument("--expected-claim", required=True, help="Expected claim identifier.")
+    cde.add_argument("--expected-advisory", default=None, help="Expected advisory identifier (for --patched-verdict).")
+    cde.add_argument("--valid-until", required=True, help="ISO-8601 UTC expiry timestamp.")
+    cde.add_argument("--sign-key", type=Path, required=True, help="Ed25519 private key (.key) to sign the combined pack.")
+    cde.add_argument("--key-id", required=True, help="Signer key_id.")
+    cde.add_argument("--out", type=Path, required=True, help="New output path (never overwritten).")
+
+    vde = sub.add_parser(
+        "verify-deployment-evidence",
+        help="Offline: verify a signed vata-deployment-evidence-pack-v1 record.",
+    )
+    vde.add_argument("record", type=Path, help="Signed vata-deployment-evidence-pack-v1 JSON file.")
+    vde.add_argument("--pub", type=Path, required=True, help="Trusted Ed25519 public key JSON.")
+    vde.add_argument("--expected-deployment", default=None, help="Optional expected deployment identifier.")
+
     av = sub.add_parser("sign-artifact-verdict", help="Attest an existing verdict over exact artifact and assessment bytes.")
     av.add_argument("artifact", type=Path)
     av.add_argument("assessment", type=Path)
@@ -677,6 +705,48 @@ def main(argv: list[str] | None = None) -> int:
             "PATCHED_CONTRADICTED": EXIT_VERDICT_CONTRADICTED,
             "UNKNOWN": EXIT_VERDICT_ABSTAINED,
         }[result["patched_verdict"]]
+
+    if args.cmd in ("combine-deployment-evidence", "verify-deployment-evidence"):
+        from vata_sentinel.deployment_evidence import combine_deployment_evidence, verify_deployment_evidence
+        from vata_sentinel.patched_verification import read_strict_json
+
+        try:
+            if args.cmd == "combine-deployment-evidence":
+                rec = combine_deployment_evidence(
+                    deployment_id=args.deployment,
+                    authscan_report_path=args.authscan_report,
+                    trusted_public_keys=load_public_keys(args.pub),
+                    expected_registry=args.expected_registry,
+                    expected_claim=args.expected_claim,
+                    valid_until=args.valid_until,
+                    private_key_b64=args.sign_key.read_text(encoding="utf-8").strip(),
+                    key_id=args.key_id,
+                    patched_verdict_path=args.patched_verdict,
+                    expected_repo=args.expected_repo,
+                    expected_advisory=args.expected_advisory,
+                    artifact_verdict_path=args.artifact_verdict,
+                    artifact_path=args.artifact,
+                    assessment_path=args.assessment,
+                )
+                with args.out.open("x", encoding="utf-8") as out:
+                    out.write(json.dumps(rec, indent=2, sort_keys=True) + "\n")
+                print(json.dumps({"record_sha256": rec["report_sha256"], "deployment_verdict": rec["deployment_verdict"]}))
+                return EXIT_OK
+            result = verify_deployment_evidence(
+                read_strict_json(args.record),
+                load_public_keys(args.pub),
+                expected_deployment=args.expected_deployment,
+            )
+        except (OSError, ValueError, TypeError, OverflowError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid deployment-evidence input or output.")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        if result["binding_verdict"] != "SUPPORTED":
+            return EXIT_VERDICT_ABSTAINED
+        return {
+            "SUPPORTED": EXIT_OK,
+            "CONTRADICTED": EXIT_VERDICT_CONTRADICTED,
+            "NOT_ESTABLISHED": EXIT_VERDICT_ABSTAINED,
+        }[result["deployment_verdict"]]
 
     if args.cmd in ("sign-artifact-verdict", "verify-artifact-verdict"):
         from vata_sentinel.applicability import read_gate_json
