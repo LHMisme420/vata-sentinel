@@ -483,6 +483,31 @@ def main(argv: list[str] | None = None) -> int:
     sd.add_argument("--context", type=int, default=3, help="Lines of context around changes (0-50, default 3).")
     sd.add_argument("--format", choices=["json", "text"], default="json", help="Output format (default json).")
 
+    ac_rec = sub.add_parser(
+        "record-agent-config",
+        help="Offline: sign reviewed SHA-256 digests of caller-specified agent config files (never stores contents).",
+    )
+    ac_rec.add_argument("--root", type=Path, required=True, help="Root directory containing the agent config files.")
+    ac_rec.add_argument("--profile", required=True, help="Operator profile label for this config set.")
+    ac_rec.add_argument("--file", action="append", default=[], help="Relative config file path to pin (repeatable).")
+    ac_rec.add_argument("--dir", action="append", default=[], help="Relative config directory to watch for added files (repeatable).")
+    ac_rec.add_argument("--reviewer", required=True, help="Reviewer name or identifier.")
+    ac_rec.add_argument("--result", default="pass", choices=["pass", "warn", "fail"], help="Review result (default pass).")
+    ac_rec.add_argument("--note", default="", help="Optional review note (never put secrets here).")
+    ac_rec.add_argument("--sign-key", type=Path, required=True, help="Path to Ed25519 private key (.key).")
+    ac_rec.add_argument("--key-id", required=True, help="Signer key_id.")
+    ac_rec.add_argument("--out", type=Path, required=True, help="New file for the signed record (never overwritten).")
+
+    ac_ver = sub.add_parser(
+        "verify-agent-config",
+        help="Offline, read-only check that agent config files match a signed review record.",
+    )
+    ac_ver.add_argument("--root", type=Path, required=True, help="Root directory containing the agent config files.")
+    ac_ver.add_argument("--record", type=Path, default=None, help="Signed agent config record. Missing means NOT_ESTABLISHED.")
+    ac_ver.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
+    ac_ver.add_argument("--expected-profile", default=None, help="Optional expected profile label.")
+    ac_ver.add_argument("--file", action="append", default=[], help="Optional extra relative config file path to check as potential addition.")
+
     ea = sub.add_parser("explain-authscan", help="Diff mcp-authscan reports and explain new authentication issues for CI/PR review.")
     ea.add_argument("--current", type=Path, required=True, help="Current (head) mcp-authscan JSON report.")
     ea.add_argument("--baseline", type=Path, default=None, help="Optional baseline mcp-authscan JSON report.")
@@ -855,6 +880,51 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd in ("inspect-skills-sh", "record-skills-sh-audit", "verify-skills-sh", "diff-skills-sh"):
         return _run_skills_sh(args)
+
+    if args.cmd in ("record-agent-config", "verify-agent-config"):
+        from vata_sentinel import agent_config
+
+        if args.cmd == "record-agent-config":
+            try:
+                rec = agent_config.build_config_record(
+                    args.root,
+                    profile=args.profile,
+                    files=args.file,
+                    dirs=args.dir,
+                    reviewer=args.reviewer,
+                    result=args.result,
+                    note=args.note,
+                )
+                signed = agent_config.sign_config_record(
+                    rec,
+                    args.sign_key.read_text(encoding="utf-8").strip(),
+                    args.key_id,
+                )
+                with args.out.open("x", encoding="utf-8") as out:
+                    out.write(json.dumps(signed, indent=2, sort_keys=True) + "\n")
+            except (agent_config.AgentConfigError, OSError, ValueError) as exc:
+                return _emit_cli_error(EXIT_INVALID_INPUT, f"Agent config record failed: {exc}")
+            print(json.dumps({"profile": rec["profile"], "file_count": len(rec["files"]), "key_id": args.key_id}))
+            return EXIT_OK
+
+        if not args.pub.is_file():
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Public key file not found: {args.pub}")
+        try:
+            keys = load_public_keys(args.pub)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            return _emit_cli_error(EXIT_INVALID_INPUT, f"Malformed or unrecognized public key file {args.pub}: {exc}")
+        res = agent_config.verify_agent_config(
+            args.root,
+            args.record,
+            keys,
+            expected_profile=args.expected_profile,
+            extra_files=args.file,
+        )
+        print(json.dumps(res, indent=2, sort_keys=True))
+        return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED}.get(
+            res["verdict"], EXIT_VERDICT_ABSTAINED
+        )
+
 
     if args.cmd == "explain-authscan":
         try:
