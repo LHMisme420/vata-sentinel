@@ -1,0 +1,24 @@
+{
+  "schema": "vata-patched-verification-verification-cases-v1",
+  "note": "Verification-pass cases: caller-asserted source fields must not produce PATCHED_SUPPORTED without checks. Exercised by tests added with the fix.",
+  "cases": [
+    {
+      "id": "missing_source_repo_url",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E2",
+      "scenario": "missing_repo_url"
+    },
+    {
+      "id": "ignore_artifact_paths_hides_vulnerable_shipped_file",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E2",
+      "scenario": "ignore_hides_vulnerable"
+    }
+  ]
+}

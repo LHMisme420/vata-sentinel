@@ -1,0 +1,43 @@
+{
+  "schema": "vata-deployment-evidence-verification-cases-v1",
+  "note": "Verification-pass cases: auth posture classification and unbound artifact disclosure. Exercised by tests added with the fix.",
+  "cases": [
+    {
+      "id": "fixed_build_loopback_zero_auth_is_not_credential_required",
+      "direction": "must-trigger",
+      "auth_scenario": "loopback_zero_auth_discovery",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "CREDENTIAL_NOT_REQUIRED",
+      "expected_deployment_verdict": "CONTRADICTED",
+      "expected_exit": 5
+    },
+    {
+      "id": "forbidden_403_only_is_not_credential_required",
+      "direction": "must-trigger",
+      "auth_scenario": "forbidden_403_only",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "NOT_ESTABLISHED",
+      "expected_deployment_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4
+    },
+    {
+      "id": "static_source_report_is_not_credential_required",
+      "direction": "must-trigger",
+      "auth_scenario": "static_source",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "NOT_ESTABLISHED",
+      "expected_deployment_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4
+    },
+    {
+      "id": "live_401_status_credential_required_unbound_artifact",
+      "direction": "must-not-trigger",
+      "auth_scenario": "live_401_status",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "CREDENTIAL_REQUIRED",
+      "expected_deployment_verdict": "SUPPORTED",
+      "expected_exit": 0,
+      "expect_unbound_note": true
+    }
+  ]
+}
