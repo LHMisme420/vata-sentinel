@@ -271,3 +271,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 ## License
 
 [MIT](LICENSE)
+
+### Artifact-bound verdicts
+
+Bind an existing reviewed security verdict to the exact artifact SHA-256, assessment SHA-256, source registry, claim and expiry. Verify the binding offline against pinned reviewer keys and independent registry/claim expectations. See [Artifact-bound verdicts](docs/ARTIFACT_VERDICTS.md).

@@ -342,6 +342,25 @@ def main(argv: list[str] | None = None) -> int:
     vf.add_argument("--pub", type=Path, required=True, help="Path to trusted Ed25519 public key JSON.")
     vf.add_argument("--schema", type=Path, default=None, help="Optional path to investigation_report.schema.json.")
 
+    av = sub.add_parser("sign-artifact-verdict", help="Attest an existing verdict over exact artifact and assessment bytes.")
+    av.add_argument("artifact", type=Path)
+    av.add_argument("assessment", type=Path)
+    av.add_argument("--source-registry", required=True)
+    av.add_argument("--claim", required=True)
+    av.add_argument("--verdict", required=True, choices=["SUPPORTED", "CONTRADICTED", "NOT_ESTABLISHED"])
+    av.add_argument("--valid-until", required=True, help="Explicit UTC expiry timestamp.")
+    av.add_argument("--sign-key", type=Path, required=True)
+    av.add_argument("--key-id", required=True)
+    av.add_argument("--out", type=Path, required=True, help="New signed record file (never overwritten).")
+
+    ac = sub.add_parser("verify-artifact-verdict", help="Verify applicability to exact artifact bytes, assessment, registry and claim.")
+    ac.add_argument("record", type=Path)
+    ac.add_argument("artifact", type=Path)
+    ac.add_argument("assessment", type=Path)
+    ac.add_argument("--expected-registry", required=True, help="Independently supplied exact registry URL.")
+    ac.add_argument("--expected-claim", required=True, help="Independently supplied exact claim ID.")
+    ac.add_argument("--pub", type=Path, required=True, help="Pinned reviewer keys.")
+
     gate = sub.add_parser("gate-action", help="Fail-closed pre-action evidence applicability gate.")
     gate.add_argument("alert", type=Path, help="Trusted incident scope JSON.")
     gate.add_argument("review", type=Path, help="Independently signed decision-review JSON.")
@@ -530,6 +549,37 @@ def main(argv: list[str] | None = None) -> int:
     override.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN"])
 
     args = ap.parse_args(argv)
+
+    if args.cmd in ("sign-artifact-verdict", "verify-artifact-verdict"):
+        from vata_sentinel.applicability import read_gate_json
+        from vata_sentinel.artifact_verdict import sign_artifact_verdict, verify_artifact_verdict
+
+        try:
+            if args.cmd == "sign-artifact-verdict":
+                record = sign_artifact_verdict(
+                    args.artifact, args.assessment, source_registry=args.source_registry,
+                    claim=args.claim, verdict=args.verdict, valid_until=args.valid_until,
+                    private_key_b64=args.sign_key.read_text(encoding="utf-8").strip(),
+                    key_id=args.key_id,
+                )
+                with args.out.open("x", encoding="utf-8") as out:
+                    out.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
+                print(json.dumps({"record_sha256": record["report_sha256"]}))
+                return EXIT_OK
+            result = verify_artifact_verdict(
+                read_gate_json(args.record), args.artifact, args.assessment,
+                expected_registry=args.expected_registry, expected_claim=args.expected_claim,
+                trusted_public_keys=load_public_keys(args.pub),
+            )
+        except (OSError, ValueError, TypeError, OverflowError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid artifact-verdict input or output.")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        if result["binding_verdict"] == "CONTRADICTED":
+            return EXIT_VERDICT_CONTRADICTED
+        if result["binding_verdict"] != "SUPPORTED":
+            return EXIT_VERDICT_ABSTAINED
+        return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED,
+                "NOT_ESTABLISHED": EXIT_VERDICT_ABSTAINED}[result["attested_verdict"]]
 
     if args.cmd in ("init-override-ledger", "migrate-override-ledger", "override-metrics", "gate-override"):
         from vata_sentinel.applicability import read_gate_json
