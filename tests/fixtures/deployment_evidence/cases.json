@@ -1,0 +1,60 @@
+{
+  "schema": "vata-deployment-evidence-fixture-cases-v1",
+  "note": "Synthetic must-trigger and must-not-trigger cases for combining mcp-authscan reports with signed artifact/patched verdicts (RFC 2606 hosts only).",
+  "cases": [
+    {
+      "id": "auth_required_and_patched_supported",
+      "direction": "must-not-trigger",
+      "auth_scenario": "credential_required",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "CREDENTIAL_REQUIRED",
+      "expected_deployment_verdict": "SUPPORTED",
+      "expected_exit": 0
+    },
+    {
+      "id": "zero_auth_and_patched_supported_is_contradicted",
+      "direction": "must-trigger",
+      "auth_scenario": "zero_auth",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "CREDENTIAL_NOT_REQUIRED",
+      "expected_deployment_verdict": "CONTRADICTED",
+      "expected_exit": 5
+    },
+    {
+      "id": "auth_required_and_patched_contradicted",
+      "direction": "must-trigger",
+      "auth_scenario": "credential_required",
+      "artifact_scenario": "patched_contradicted",
+      "expected_auth_posture": "CREDENTIAL_REQUIRED",
+      "expected_deployment_verdict": "CONTRADICTED",
+      "expected_exit": 5
+    },
+    {
+      "id": "auth_required_and_patched_unknown",
+      "direction": "must-trigger",
+      "auth_scenario": "credential_required",
+      "artifact_scenario": "patched_unknown",
+      "expected_auth_posture": "CREDENTIAL_REQUIRED",
+      "expected_deployment_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4
+    },
+    {
+      "id": "auth_not_established_and_patched_supported",
+      "direction": "must-trigger",
+      "auth_scenario": "inconclusive",
+      "artifact_scenario": "patched_supported",
+      "expected_auth_posture": "NOT_ESTABLISHED",
+      "expected_deployment_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4
+    },
+    {
+      "id": "auth_required_and_pr12_artifact_verdict_supported",
+      "direction": "must-not-trigger",
+      "auth_scenario": "credential_required",
+      "artifact_scenario": "pr12_supported",
+      "expected_auth_posture": "CREDENTIAL_REQUIRED",
+      "expected_deployment_verdict": "SUPPORTED",
+      "expected_exit": 0
+    }
+  ]
+}

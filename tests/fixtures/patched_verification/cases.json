@@ -1,0 +1,99 @@
+{
+  "schema": "vata-patched-verification-fixture-cases-v1",
+  "note": "Synthetic must-trigger and must-not-trigger matrix for patched-claim verification (RFC 2606 hosts only).",
+  "registry": "https://registry.example.invalid/npm",
+  "expected_repo": "https://git.example.invalid/example-org/demo-mcp",
+  "fork_repo": "https://git.example.invalid/fork-org/demo-mcp",
+  "cases": [
+    {
+      "id": "F5_archive_e2_full_match_patched_supported",
+      "direction": "must-not-trigger",
+      "expected_verdict": "PATCHED_SUPPORTED",
+      "expected_pr12": "SUPPORTED",
+      "expected_exit": 0,
+      "min_evidence": "E2",
+      "scenario": "clean_fixed_e2"
+    },
+    {
+      "id": "F2_archive_digest_mismatch",
+      "direction": "must-trigger",
+      "expected_verdict": "PATCHED_CONTRADICTED",
+      "expected_pr12": "CONTRADICTED",
+      "expected_exit": 5,
+      "min_evidence": "E2",
+      "scenario": "digest_mismatch"
+    },
+    {
+      "id": "F3_source_repo_mismatch",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E2",
+      "scenario": "repo_mismatch"
+    },
+    {
+      "id": "F4_weak_claim_e3_only",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E2",
+      "scenario": "e3_only"
+    },
+    {
+      "id": "F1_e1_provenance_not_implemented_yields_unknown",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E1",
+      "scenario": "e1_requested"
+    },
+    {
+      "id": "F6_installed_wheel_record_match",
+      "direction": "must-not-trigger",
+      "expected_verdict": "PATCHED_SUPPORTED",
+      "expected_pr12": "SUPPORTED",
+      "expected_exit": 0,
+      "min_evidence": "E2",
+      "scenario": "wheel_installed_match"
+    },
+    {
+      "id": "F7_installed_wheel_modified_with_rewritten_record",
+      "direction": "must-trigger",
+      "expected_verdict": "PATCHED_CONTRADICTED",
+      "expected_pr12": "CONTRADICTED",
+      "expected_exit": 5,
+      "min_evidence": "E2",
+      "scenario": "wheel_installed_tampered"
+    },
+    {
+      "id": "F8_fix_reverted_in_later_commit",
+      "direction": "must-trigger",
+      "expected_verdict": "PATCHED_CONTRADICTED",
+      "expected_pr12": "CONTRADICTED",
+      "expected_exit": 5,
+      "min_evidence": "E2",
+      "scenario": "fix_reverted"
+    },
+    {
+      "id": "F9_backport_not_ancestor",
+      "direction": "must-trigger",
+      "expected_verdict": "UNKNOWN",
+      "expected_pr12": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "min_evidence": "E2",
+      "scenario": "backport_not_ancestor"
+    },
+    {
+      "id": "F11_fix_in_source_but_artifact_ships_vulnerable_blob",
+      "direction": "must-trigger",
+      "expected_verdict": "PATCHED_CONTRADICTED",
+      "expected_pr12": "CONTRADICTED",
+      "expected_exit": 5,
+      "min_evidence": "E2",
+      "scenario": "artifact_ships_vulnerable"
+    }
+  ]
+}
