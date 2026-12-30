@@ -22,7 +22,7 @@ def test_siu_adapter_compatibility_diagnostics_when_authscan_missing(demo_dir: P
 
     compat = siu.check_compatibility(refresh=True)
     assert compat["siu_available"] is True
-    assert compat["min_authscan_version"] == "1.1.61"
+    assert compat["min_authscan_version"] == "1.1.62"
 
     rec, _ = siu.verify_authscan_report(
         demo_dir / "authscan_verified.json",
@@ -31,7 +31,7 @@ def test_siu_adapter_compatibility_diagnostics_when_authscan_missing(demo_dir: P
     assert rec.verification_status == VerificationStatus.VERIFIED
     assert rec.details["effective_verdict"] == "CLEAN"
     assert "compatibility" in rec.details
-    assert rec.details["compatibility"]["min_authscan_version"] == "1.1.61"
+    assert rec.details["compatibility"]["min_authscan_version"] == "1.1.62"
     if not compat["native_verify_supported"]:
         assert rec.details["compatibility"]["native_delegation_used"] is False
         assert rec.details["compatibility"]["fallback_verification_used"] is True
@@ -103,9 +103,9 @@ def test_siu_adapter_native_clean_cannot_bypass_local_soft_or_hard_flags(demo_di
         "siu_available": True,
         "siu_version": "0.27.0",
         "siu_source": "installed",
-        "authscan_version": "1.1.61",
+        "authscan_version": "1.1.62",
         "authscan_verify_available": True,
-        "min_authscan_version": "1.1.61",
+        "min_authscan_version": "1.1.62",
         "authscan_meets_min_version": True,
         "native_verify_supported": True,
         "version_skew_detected": False,
@@ -160,11 +160,11 @@ def test_authscan_adapter_detect_cli_version_parsing_and_missing_binary(tmp_path
 
     with patch(
         "subprocess.run",
-        return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="mcp-authscan 1.1.61\n", stderr=""),
+        return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="mcp-authscan 1.1.62\n", stderr=""),
     ):
         new_info = adapter.detect_cli_version()
     assert new_info["available"] is True
-    assert new_info["version"] == "1.1.61"
+    assert new_info["version"] == "1.1.62"
     assert new_info["supports_siu_verify"] is True
 
 

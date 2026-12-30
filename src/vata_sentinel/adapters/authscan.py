@@ -27,8 +27,8 @@ from vata_sentinel.security import (
     detect_prompt_injections,
 )
 
-MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 61)
-MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR = "1.1.61"
+MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 62)
+MIN_SIU_COMPATIBLE_AUTHSCAN_VERSION_STR = "1.1.62"
 _SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 
@@ -65,7 +65,7 @@ class MCPAuthScanAdapter:
     ) -> None:
         self.policy = policy
         # RC3: by default the mcp-authscan CLI runs as "<this interpreter> -I" through the verifier
-        # gate, which requires the installed mcp-authscan distribution (>=1.1.61). It is never
+        # gate, which requires the installed mcp-authscan distribution (>=1.1.62). It is never
         # resolved from PATH, the working directory, or PYTHONPATH. An explicit binary argument is an
         # operator-selected executable; it still receives a sanitized environment.
         self.binary = binary

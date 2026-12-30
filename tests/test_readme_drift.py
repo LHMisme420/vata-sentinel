@@ -13,7 +13,7 @@ from vata_sentinel import __version__, cli
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL_DOCS = ["README.md", "docs/OPERATOR_QUICKSTART.md", "docs/INTEGRATIONS.md"]
-MIN_INSTALL = "0.8.0"
+MIN_INSTALL = "0.9.0"
 
 
 def _parser() -> argparse.ArgumentParser:

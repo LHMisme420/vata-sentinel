@@ -24,11 +24,11 @@ Requires Python 3.11 or newer.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install "vata-sentinel[platform]>=0.8.0"
+python3 -m pip install "vata-sentinel[platform]>=0.9.0"
 vata-sentinel --version
 ```
 
-This installs 0.8.0 or later from PyPI, which includes every command below. To pin an exact release, use `==` with that version, or install a GitHub release wheel after checking its `SHA256SUMS`.
+This installs 0.9.0 or later from PyPI, which includes every command below. To pin an exact release, use `==` with that version, or install a GitHub release wheel after checking its `SHA256SUMS`.
 
 The `platform` extra installs [MCP-SIU](https://github.com/LHMisme420/mcp-siu) and [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan), which analyze traffic and verify scanner reports. Without it, claims that depend on them stay `NOT_ESTABLISHED`.
 
@@ -233,7 +233,7 @@ or the workflow itself, and can be called with `workflow_call`. Callers in other
   `vata-sentinel explain-authscan --fail-on-new`.
 - `.github/workflows/release-floor-gate.yml` is a reusable `workflow_call` gate
   that blocks release publishing (`publish-github` needs `mcp-siu-floor-gate`)
-  if the `mcp-siu>=0.28.1` floor regresses.
+  if the `mcp-siu>=0.29.0` floor regresses.
 - `.github/workflows/release.yml` is the reusable GitHub-only release workflow
   (`workflow_call`, `workflow_dispatch`). `publish-github` needs both
   `verify-and-build` (version match, full test suite, demo, report verification,
@@ -244,7 +244,7 @@ or the workflow itself, and can be called with `workflow_call`. Callers in other
 - The uploaded artifact contains only `authscan_diff.json` and
   `pr_authscan_summary.md`, not the raw scanner report or scanner evidence.
 
-Observed locally with mcp-authscan 1.1.61: secure loopback server, scanner exit 5
+Observed locally with mcp-authscan 1.1.62: secure loopback server, scanner exit 5
 (`not_observed_present`, 0 findings), job exit 0; insecure loopback server,
 scanner exit 1 (3 HIGH findings including ZERO-AUTH), job exit 4.
 

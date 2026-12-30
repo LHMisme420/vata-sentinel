@@ -4,6 +4,16 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+### Added
+- Artifact-bound security verdicts tying signed verdicts to exact artifact bytes and source registry (#12).
+- Offline agent configuration integrity checks (`record-agent-config` / `verify-agent-config`) recording file digests for agent config files such as `.mcp.json` and `.claude/settings.json` without storing file contents (#13).
+- Offline patched-claim verification (`check-patched`) and combined deployment evidence packs pairing artifact patch verification with `mcp-authscan` live auth posture (#14).
+
+### Changed
+- Raised `[platform]` dependency floors and runtime verifier gates to `mcp-authscan>=1.1.62` (static rule A11) and `mcp-siu>=0.29.0` (`weak_wave_links` / `traffic-0.9.0`), including the composite GitHub Action install and documentation pins.
+
 ## [0.8.0] — 2026-12-28
 
 ### Added
