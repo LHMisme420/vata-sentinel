@@ -26,6 +26,11 @@ SCHEMA = "vata-deployment-evidence-pack-v1"
 CHECK_SCHEMA = "vata-deployment-evidence-check-v1"
 VERDICTS = ("SUPPORTED", "CONTRADICTED", "NOT_ESTABLISHED")
 AUTH_POSTURES = ("CREDENTIAL_REQUIRED", "CREDENTIAL_NOT_REQUIRED", "NOT_ESTABLISHED")
+LIVE_SCAN_MODES = ("LIVE_ENDPOINT_ASSESSMENT", "live")
+UNBOUND_NOTE = (
+    "deployment.artifact_binding: the mcp-authscan report is not bound to the artifact; "
+    "nothing in this record shows that the scanned endpoint was running the artifact named here."
+)
 
 BODY_FIELDS = {
     "schema",
@@ -67,18 +72,24 @@ def summarize_authscan_report(report_path: Path) -> tuple[dict[str, Any], list[s
         if str(f.get("rule") or f.get("ref") or f.get("vector_type") or "").upper() == "ZERO-AUTH"
     ]
 
+    # Only a live endpoint assessment can show that a credential was demanded.
+    # A 401 challenge counts; a 403 alone does not (it can be an origin, host or
+    # authorization refusal that says nothing about credentials). Loopback is not
+    # an authentication boundary, so the target address never affects posture.
+    live = doc.get("scan_mode") in LIVE_SCAN_MODES
     credential_gated = False
-    for p in probes:
-        status = p.get("http_status")
-        lim = str(p.get("limitation") or "")
-        det = str(p.get("detail") or "")
-        if status in (401, 403) or "HTTP 401" in lim or "HTTP 403" in lim or "HTTP 401" in det or "HTTP 403" in det:
+    for pr in probes:
+        status = pr.get("http_status")
+        lim = str(pr.get("limitation") or "")
+        det = str(pr.get("detail") or "")
+        if status == 401 or "HTTP 401" in lim or "HTTP 401" in det or "=401" in det:
             credential_gated = True
             break
 
-    if zero_auth_findings:
+    zero_auth_discovery = doc.get("discovery_status") == "ZERO_AUTH_DETECTED"
+    if zero_auth_findings or zero_auth_discovery:
         auth_posture = "CREDENTIAL_NOT_REQUIRED"
-    elif credential_gated and doc.get("exit_code") not in (2, 3, 4, 6):
+    elif live and credential_gated and doc.get("exit_code") not in (2, 3, 4, 6):
         auth_posture = "CREDENTIAL_REQUIRED"
     else:
         auth_posture = "NOT_ESTABLISHED"
@@ -213,7 +224,8 @@ def combine_deployment_evidence(
     else:
         deployment_verdict = "NOT_ESTABLISHED"
 
-    full_unchecked = sorted(set(not_checked) | set(DEFAULT_UNCHECKED))
+    # No input ties the scanned endpoint to the artifact bytes, so always disclose it.
+    full_unchecked = sorted(set(not_checked) | set(DEFAULT_UNCHECKED) | {UNBOUND_NOTE})
     body = {
         "schema": SCHEMA,
         "deployment_id": deployment_id,

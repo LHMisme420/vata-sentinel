@@ -14,9 +14,9 @@
     {
       "id": "ignore_artifact_paths_hides_vulnerable_shipped_file",
       "direction": "must-trigger",
-      "expected_verdict": "UNKNOWN",
-      "expected_pr12": "NOT_ESTABLISHED",
-      "expected_exit": 4,
+      "expected_verdict": "PATCHED_CONTRADICTED",
+      "expected_pr12": "CONTRADICTED",
+      "expected_exit": 5,
       "min_evidence": "E2",
       "scenario": "ignore_hides_vulnerable"
     }

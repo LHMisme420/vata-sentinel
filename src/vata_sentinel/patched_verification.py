@@ -528,7 +528,11 @@ def evaluate_patched_claim(
     repo_path = _resolve_evidence_path(base_dir, source.get("repo_path"))
     compare_files = source.get("compare_files", True)
 
-    if source_repo_url is not None and source_repo_url != expected_repo:
+    if source_repo_url is None:
+        c2["state"] = "UNKNOWN"
+        c2["evidence_class"] = "NONE"
+        c2["reasons"].append("SOURCE_REPO_MISSING")
+    elif source_repo_url != expected_repo:
         c2["state"] = "UNKNOWN"
         c2["evidence_class"] = "NONE"
         c2["reasons"].append("SOURCE_REPO_MISMATCH")
@@ -551,10 +555,11 @@ def evaluate_patched_claim(
         c2["reasons"].append("SOURCE_COMMIT_NOT_FOUND_IN_LOCAL_REPO")
     else:
         tree_files = _git_tree_files_sha256(repo_path, str(candidate_commit), source_subdir)
-        ignore_set = set(source.get("ignore_artifact_paths") or [])
+        # Caller-listed ignore paths are still compared. An ignore list may not
+        # hide a shipped file that differs from the candidate commit.
         comparable_shipped = {
             k: v for k, v in shipped_files.items()
-            if k not in ignore_set and not any(part.endswith(".dist-info") for part in k.split("/"))
+            if not any(part.endswith(".dist-info") for part in k.split("/"))
         }
         mismatched = sorted(
             k for k, v in comparable_shipped.items()
@@ -580,7 +585,9 @@ def evaluate_patched_claim(
     }
     if adv["expected_repo"] != expected_repo:
         c3["reasons"].append("ADVISORY_REPO_MISMATCH")
-    elif source_repo_url is not None and source_repo_url != expected_repo:
+    elif source_repo_url is None:
+        c3["reasons"].append("SOURCE_REPO_MISSING")
+    elif source_repo_url != expected_repo:
         c3["reasons"].append("SOURCE_REPO_MISMATCH")
     elif repo_path is None or not repo_path.is_dir() or not candidate_commit:
         c3["reasons"].append("SOURCE_REPO_OR_COMMIT_MISSING")
