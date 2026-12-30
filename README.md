@@ -91,6 +91,7 @@ Most MCP security tools scan servers and skills for weaknesses or sit in front o
 - [Report and evidence specification](docs/SPECIFICATION.md): the input and output formats
 - [Integrations](docs/INTEGRATIONS.md): GitHub Actions, SARIF and the Python API
 - [skills.sh skill provenance](docs/SKILLS_SH.md)
+- [Agent configuration integrity](docs/AGENT_CONFIG_INTEGRITY.md): offline Ed25519 hash pinning for files like `.claude/settings.json` and `.mcp.json`
 - [Agent workflow](docs/AGENT_WORKFLOW.md): independent verification between a research agent, an engineering agent and you
 - [Evidence verification](docs/EVIDENCE_VERIFICATION.md)
 - [Architecture](docs/ARCHITECTURE.md) and [threat model](docs/THREAT_MODEL.md)
