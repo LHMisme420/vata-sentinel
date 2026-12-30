@@ -78,3 +78,10 @@ vata-sentinel verify-deployment-evidence deployment-pack.json \
 - **Optional network evidence collector (SPEC §6 / Phase 7):** `collect-patched-evidence` CLI to fetch registry metadata, attestations, and archives into a bundle without executing package code.
 - **Signed reviewer backport/squash equivalence statements (SPEC D7):** Allowing reviewed non-ancestor backports to pass C3.
 - **Reproducible builds (SPEC D4):** Out of scope for v1 (no package build backends are executed).
+
+## Verification-pass notes (2026-12-30)
+
+- **Auth posture.** `CREDENTIAL_REQUIRED` requires a live assessment (`LIVE_ENDPOINT_ASSESSMENT`) that observed an HTTP 401 challenge and no `ZERO-AUTH` finding or `ZERO_AUTH_DETECTED` discovery status. A 403 alone, a static source assessment, or a loopback target never counts as credential required. The earlier UI-TARS "fixed" deployment result used `authscan_clean_control_loopback.json`, which is the separate authenticated control server, not the fixed build. The fixed build's own loopback report (`authscan_fixed_src_loopback.json`) is `ZERO-AUTH`, so the combined deployment verdict is `CONTRADICTED`.
+- **Unbound inputs.** The combiner does not bind the mcp-authscan endpoint to the artifact. Every deployment pack lists `deployment.artifact_binding` in `not_checked`.
+- **Caller-asserted source fields.** C2 compares shipped file hashes with blobs read from the local git commit, and C3 runs `git merge-base --is-ancestor` and hashes the fix-manifest blobs at the candidate commit. Two caller-controlled gaps were closed: a missing `source.repo_url` now yields `UNKNOWN` (`SOURCE_REPO_MISSING`), and `source.ignore_artifact_paths` no longer removes files from the E2 comparison. The repository URL is still a string in the evidence bundle; the local clone's remote is not checked. The registry digest in the evidence bundle is saved registry metadata supplied with the bundle, not fetched by the tool.
+- **C1 limit.** `ARCHIVE_MATCH` means the retained archive matches the digest recorded in the evidence bundle.
