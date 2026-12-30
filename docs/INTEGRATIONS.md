@@ -20,7 +20,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: vata
-        uses: LHMisme420/vata-sentinel@v0.8.0
+        uses: LHMisme420/vata-sentinel@v0.9.0
         with:
           min_severity: MEDIUM
       - uses: github/codeql-action/upload-sarif@v3
@@ -30,7 +30,7 @@ jobs:
           category: vata-sentinel
 ```
 
-For stricter pinning, replace `v0.8.0` with the full commit SHA of that release. `fetch-depth: 0` is required so the action can read the pull request's base commit.
+For stricter pinning, replace `v0.9.0` with the full commit SHA of that release. `fetch-depth: 0` is required so the action can read the pull request's base commit.
 
 | Input | Default | Description |
 |---|---|---|
@@ -51,9 +51,9 @@ For live scans of a loopback or explicitly authorized endpoint, call the reusabl
 ```yaml
 jobs:
   mcp-auth:
-    uses: LHMisme420/vata-sentinel/.github/workflows/mcp-predeploy-authscan.yml@v0.8.0
+    uses: LHMisme420/vata-sentinel/.github/workflows/mcp-predeploy-authscan.yml@v0.9.0
     with:
-      vata_ref: v0.8.0
+      vata_ref: v0.9.0
       min_severity: MEDIUM
 ```
 
@@ -83,7 +83,7 @@ SARIF files are unsigned. Keep the signed report as the record; the SARIF run st
 Any CI system that runs Python 3.11+ can use the CLI. For example, to fail a pipeline when an investigation is inconclusive or contradicted:
 
 ```bash
-python3 -m pip install "vata-sentinel[platform]>=0.8.0"
+python3 -m pip install "vata-sentinel[platform]>=0.9.0"
 vata-sentinel investigate incident_manifest.json --out-json report.json --strict-exit-codes > /dev/null
 ```
 

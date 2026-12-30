@@ -4,8 +4,8 @@ For supervised real-world evaluation, start with the [operational pilot guide](P
 
 ## 1. Prerequisites
 - Python `>= 3.11` (validated on Python `3.13.5`)
-- `mcp-siu >= 0.28.1` (released as `0.28.1` with the config_url detector hardening from `9280a748ce9e450f8e3314b86f64b9a466ef6839`; `mcp-siu 0.28.0` contains the detector blocked in the Dec 21 release review and does not satisfy this requirement)
-- `mcp-authscan >= 1.1.61` (runtime dependency of `mcp-siu`)
+- `mcp-siu >= 0.29.0` (released as `0.28.1` with the config_url detector hardening from `9280a748ce9e450f8e3314b86f64b9a466ef6839`; `mcp-siu 0.28.0` contains the detector blocked in the Dec 21 release review and does not satisfy this requirement)
+- `mcp-authscan >= 1.1.62` (runtime dependency of `mcp-siu`)
 - `vata-sentinel` installed as shown below. MCP integrations are optional for standalone gate-only evaluation.
 
 ## 2. Installation
@@ -13,10 +13,10 @@ For supervised real-world evaluation, start with the [operational pilot guide](P
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
-python3 -m pip install "vata-sentinel[platform]>=0.8.0"
+python3 -m pip install "vata-sentinel[platform]>=0.9.0"
 vata-sentinel --version
 ```
-The `platform` extra installs the integrations into the same environment as Sentinel (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`). Source checkouts of those tools are not used. To pin a release, install the wheel from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) after checking it against that release's `SHA256SUMS`.
+The `platform` extra installs the integrations into the same environment as Sentinel (`mcp-siu>=0.29.0`, `mcp-authscan>=1.1.62`). Source checkouts of those tools are not used. To pin a release, install the wheel from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) after checking it against that release's `SHA256SUMS`.
 
 Create a signing key before your first investigation:
 
@@ -24,7 +24,7 @@ Create a signing key before your first investigation:
 vata-sentinel keygen --out-dir ./keys --key-id vata-operator-1
 ```
 
-> **RC3 verifier trust boundary:** mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.28.1`, `mcp-authscan>=1.1.61`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified. The compatibility field `siu_source` is always `installed`, and `compatibility.verifier_provenance` shows the distribution version and resolved module path actually used.
+> **RC3 verifier trust boundary:** mcp-siu and mcp-authscan are loaded only from installed, version-constrained distributions (`mcp-siu>=0.29.0`, `mcp-authscan>=1.1.62`) of Sentinel's own Python environment. Every verifier subprocess runs as an isolated interpreter (`sys.executable -I`) through a provenance gate, with `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONUSERBASE` and `MCP_SIU_PATH` removed from its environment, `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` set, and a neutral working directory. The RC2 `/workspace/mcp-siu` fallback is removed; `MCP_SIU_PATH` and the `siu_repo_path` argument are ignored. If a required verifier is missing, too old, or resolves outside its installed distribution, Sentinel does not run it: the tool result is a failure (`VATA_VERIFIER_UNAVAILABLE`) and dependent claims abstain (`NOT_ESTABLISHED`); nothing is reported as verified. The compatibility field `siu_source` is always `installed`, and `compatibility.verifier_provenance` shows the distribution version and resolved module path actually used.
 
 ## 3. Unified Operator Workflows
 
@@ -106,7 +106,7 @@ Other commands reuse these codes: `explain-authscan --fail-on-new` exits `4` on 
 - Store Ed25519 private signing keys outside the repository with `chmod 600`.
 
 ## 6. MCP AuthScan Report Trust Anchors
-When an incident manifest references real mcp-authscan reports, set `artifacts.authscan_keys_path` to the signer's published mcp-authscan `keys.json` (a JSON list of `{key_id, alg, public_key}`), a `{"keys": [...]}` document, or a `key-history-v1` file. Report integrity and signature verification are delegated to `mcp_authscan.verify` (>=1.1.61) and `mcp-siu`. Each `siu_report_verification` evidence record reports `integrity_status` (`INTACT` / `ALTERED` / `NOT_CHECKED`) and `trust_level` (`CRYPTOGRAPHICALLY_VERIFIED` / `UNSIGNED` / `UNKNOWN_KEY` / `VERIFICATION_FAILED` / `VERIFICATION_UNAVAILABLE`). An intact unsigned report is never treated as tampered. Because it is unsigned, its authorship is not established, so claims that require cryptographic verification safely abstain (`NOT_ESTABLISHED`). A previously signed report whose signature was removed looks exactly like a genuinely unsigned report (`INTACT / UNSIGNED`, claim `NOT_ESTABLISHED`); Sentinel cannot detect signature removal. Supplying `authscan_keys_path` makes mcp-siu report `COMPROMISED` (`H01_AUTHSCAN_VERIFY_FAILED`) for unsigned reports, which Sentinel records in `siu_cli_verdict` but does not escalate. A present but invalid signature is `SIGNATURE_INVALID` (`FAILED`) and contradicts the integrity claim. `NOT_ESTABLISHED` is abstention, not proof of authenticity. See `docs/EVIDENCE_VERIFICATION.md`, "RC2: Interpreting AuthScan Report Verification Results".
+When an incident manifest references real mcp-authscan reports, set `artifacts.authscan_keys_path` to the signer's published mcp-authscan `keys.json` (a JSON list of `{key_id, alg, public_key}`), a `{"keys": [...]}` document, or a `key-history-v1` file. Report integrity and signature verification are delegated to `mcp_authscan.verify` (>=1.1.62) and `mcp-siu`. Each `siu_report_verification` evidence record reports `integrity_status` (`INTACT` / `ALTERED` / `NOT_CHECKED`) and `trust_level` (`CRYPTOGRAPHICALLY_VERIFIED` / `UNSIGNED` / `UNKNOWN_KEY` / `VERIFICATION_FAILED` / `VERIFICATION_UNAVAILABLE`). An intact unsigned report is never treated as tampered. Because it is unsigned, its authorship is not established, so claims that require cryptographic verification safely abstain (`NOT_ESTABLISHED`). A previously signed report whose signature was removed looks exactly like a genuinely unsigned report (`INTACT / UNSIGNED`, claim `NOT_ESTABLISHED`); Sentinel cannot detect signature removal. Supplying `authscan_keys_path` makes mcp-siu report `COMPROMISED` (`H01_AUTHSCAN_VERIFY_FAILED`) for unsigned reports, which Sentinel records in `siu_cli_verdict` but does not escalate. A present but invalid signature is `SIGNATURE_INVALID` (`FAILED`) and contradicts the integrity claim. `NOT_ESTABLISHED` is abstention, not proof of authenticity. See `docs/EVIDENCE_VERIFICATION.md`, "RC2: Interpreting AuthScan Report Verification Results".
 
 ## 7. Running the Test Suite
 

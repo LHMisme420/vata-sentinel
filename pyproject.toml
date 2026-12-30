@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vata-sentinel"
-version = "0.8.0"
+version = "0.9.0"
 description = "VATA Sentinel: Autonomous AI security investigation agent for MCP and AI agent security events"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,8 +41,8 @@ dev = [
 # Optional platform integrations. Sentinel runs them as isolated subprocesses and requires the
 # installed distributions (never source checkouts). Standalone offline installs do not need them.
 platform = [
-    "mcp-siu>=0.28.1",
-    "mcp-authscan>=1.1.61",
+    "mcp-siu>=0.29.0",
+    "mcp-authscan>=1.1.62",
 ]
 
 [project.scripts]

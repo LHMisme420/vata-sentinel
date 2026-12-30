@@ -35,8 +35,8 @@ from vata_sentinel.security import (
 )
 
 EXCERPT_CAP = 2048  # mcp_authscan._common: body[:2048]
-MIN_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 61)
-MIN_AUTHSCAN_VERSION_STR = "1.1.61"
+MIN_AUTHSCAN_VERSION: tuple[int, int, int] = (1, 1, 62)
+MIN_AUTHSCAN_VERSION_STR = "1.1.62"
 _SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 

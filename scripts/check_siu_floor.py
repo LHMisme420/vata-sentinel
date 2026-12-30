@@ -43,9 +43,9 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
-REQUIRED_FLOOR = (0, 28, 1)
+REQUIRED_FLOOR = (0, 29, 0)
 BELOW_FLOOR_VERSION = "0.28.0"
-AUTHSCAN_SPEC = "mcp-authscan>=1.1.61"
+AUTHSCAN_SPEC = "mcp-authscan>=1.1.62"
 
 
 class GateError(Exception):
