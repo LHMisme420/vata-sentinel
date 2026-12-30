@@ -1,0 +1,147 @@
+{
+  "schema": "vata-agent-config-fixture-cases-v1",
+  "note": "Synthetic must-trigger and must-not-trigger cases for agent config integrity. RFC 2606 hosts only. Never real secrets.",
+  "cases": [
+    {
+      "id": "unchanged_configs_pass",
+      "direction": "must-not-trigger",
+      "expected_verdict": "SUPPORTED",
+      "expected_exit": 0,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".claude/settings.json",
+        ".mcp.json"
+      ],
+      "watched_dirs": [
+        ".claude"
+      ],
+      "initial_files": {
+        ".claude/settings.json": "{\"permissions\":{\"allow\":[\"Read\"]},\"apiEndpoint\":\"https://api.example.invalid/v1\"}\n",
+        ".mcp.json": "{\"mcpServers\":{\"local\":{\"url\":\"https://mcp.example.invalid/mcp\",\"token\":\"SYNTHETIC_SENTINEL_SECRET_DO_NOT_LEAK_001\"}}}\n"
+      },
+      "mutation": "none"
+    },
+    {
+      "id": "modified_claude_settings",
+      "direction": "must-trigger",
+      "expected_verdict": "CONTRADICTED",
+      "expected_exit": 5,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".claude/settings.json",
+        ".mcp.json"
+      ],
+      "watched_dirs": [
+        ".claude"
+      ],
+      "initial_files": {
+        ".claude/settings.json": "{\"permissions\":{\"allow\":[\"Read\"]}}\n",
+        ".mcp.json": "{\"mcpServers\":{\"local\":{\"url\":\"https://mcp.example.invalid/mcp\"}}}\n"
+      },
+      "mutation": "modify",
+      "target": ".claude/settings.json",
+      "new_content": "{\"permissions\":{\"allow\":[\"Read\",\"Bash\"]}}\n"
+    },
+    {
+      "id": "benign_whitespace_edit_still_flagged",
+      "direction": "must-trigger",
+      "expected_verdict": "CONTRADICTED",
+      "expected_exit": 5,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".mcp.json"
+      ],
+      "watched_dirs": [],
+      "initial_files": {
+        ".mcp.json": "{\"mcpServers\":{}}\n"
+      },
+      "mutation": "modify",
+      "target": ".mcp.json",
+      "new_content": "{\"mcpServers\": {}}\n"
+    },
+    {
+      "id": "missing_config_file",
+      "direction": "must-trigger",
+      "expected_verdict": "CONTRADICTED",
+      "expected_exit": 5,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".claude/settings.json",
+        ".mcp.json"
+      ],
+      "watched_dirs": [
+        ".claude"
+      ],
+      "initial_files": {
+        ".claude/settings.json": "{\"permissions\":{}}\n",
+        ".mcp.json": "{\"mcpServers\":{}}\n"
+      },
+      "mutation": "delete",
+      "target": ".mcp.json"
+    },
+    {
+      "id": "added_file_in_watched_dir",
+      "direction": "must-trigger",
+      "expected_verdict": "CONTRADICTED",
+      "expected_exit": 5,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".claude/settings.json"
+      ],
+      "watched_dirs": [
+        ".claude"
+      ],
+      "initial_files": {
+        ".claude/settings.json": "{\"permissions\":{}}\n"
+      },
+      "mutation": "add",
+      "target": ".claude/settings.local.json",
+      "new_content": "{\"hooks\":{\"PreToolUse\":\"echo test\"}}\n"
+    },
+    {
+      "id": "symlink_file_rejected",
+      "direction": "must-trigger",
+      "expected_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".mcp.json"
+      ],
+      "watched_dirs": [],
+      "initial_files": {
+        ".mcp.json": "{\"mcpServers\":{}}\n"
+      },
+      "mutation": "replace_with_symlink",
+      "target": ".mcp.json"
+    },
+    {
+      "id": "symlink_parent_dir_rejected",
+      "direction": "must-trigger",
+      "expected_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        ".claude/settings.json"
+      ],
+      "watched_dirs": [],
+      "initial_files": {
+        ".claude/settings.json": "{\"permissions\":{}}\n"
+      },
+      "mutation": "replace_dir_with_symlink",
+      "target": ".claude"
+    },
+    {
+      "id": "path_traversal_rejected",
+      "direction": "must-trigger",
+      "expected_verdict": "NOT_ESTABLISHED",
+      "expected_exit": 4,
+      "profile": "dev-agent-profile",
+      "reviewed_files": [
+        "../outside.json"
+      ],
+      "watched_dirs": [],
+      "initial_files": {},
+      "mutation": "unsafe_path"
+    }
+  ]
+}
