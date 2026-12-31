@@ -285,3 +285,7 @@ patched-artifact, independent-review and deployment-binding attestations
 support closing a specific remediation claim. The command is offline and
 does not test vulnerabilities or change incident state.
 See [the remediation assurance guide](docs/REMEDIATION_ASSURANCE.md).
+
+### Post-quantum decision reauthorization
+
+The optional `gate-reauthorize` command uses a fresh ML-DSA-65 signed review under an explicitly pinned recovery policy, then applies the existing decision scope and freshness gate. It does not trust legacy signatures in recovery mode, restore evidence truth, or execute actions. See [ML-DSA reauthorization](docs/pq-reauthorization.md).

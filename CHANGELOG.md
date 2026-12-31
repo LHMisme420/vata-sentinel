@@ -4,6 +4,9 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Opt-in ML-DSA-65 decision reauthorization with separately pinned recovery policy, post-epoch evidence freshness and existing deterministic scope checks. Legacy verification remains unchanged.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added
