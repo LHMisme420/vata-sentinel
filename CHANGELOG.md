@@ -4,6 +4,12 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+### Added
+- Offline `verify-remediation` closure eligibility gate over signed patched-artifact, independent-review and deployment-binding evidence (#16). Binds the decision to the exact published CVE revision, artifact and deployment scope; missing or inapplicable evidence prevents closure.
+- Actual advisory-only CVE-2026-150238 replay retained as `NOT_ESTABLISHED` and synthetic positive/negative policy controls. Does not establish runtime effectiveness or organizational independence.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added
