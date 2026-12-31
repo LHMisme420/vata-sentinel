@@ -408,6 +408,16 @@ def main(argv: list[str] | None = None) -> int:
     vde.add_argument("--pub", type=Path, required=True, help="Trusted Ed25519 public key JSON.")
     vde.add_argument("--expected-deployment", default=None, help="Optional expected deployment identifier.")
 
+    rem = sub.add_parser("verify-remediation", help="Offline: evaluate evidence-qualified remediation closure.")
+    rem.add_argument("advisory", type=Path)
+    rem.add_argument("--cve-id", required=True)
+    rem.add_argument("--expected-registry", required=True)
+    rem.add_argument("--expected-repo", required=True)
+    rem.add_argument("--deployment")
+    rem.add_argument("--artifact", type=Path)
+    rem.add_argument("--receipt", nargs=3, action="append", default=[], metavar=("ROLE", "RECORD", "EVIDENCE"))
+    rem.add_argument("--role-key", nargs=2, action="append", default=[], metavar=("ROLE", "PUBLIC_KEYS"))
+
     av = sub.add_parser("sign-artifact-verdict", help="Attest an existing verdict over exact artifact and assessment bytes.")
     av.add_argument("artifact", type=Path)
     av.add_argument("assessment", type=Path)
@@ -747,6 +757,23 @@ def main(argv: list[str] | None = None) -> int:
             "CONTRADICTED": EXIT_VERDICT_CONTRADICTED,
             "NOT_ESTABLISHED": EXIT_VERDICT_ABSTAINED,
         }[result["deployment_verdict"]]
+
+    if args.cmd == "verify-remediation":
+        from vata_sentinel.remediation import evaluate_remediation
+
+        try:
+            receipts = {role: (Path(record), Path(evidence)) for role, record, evidence in args.receipt}
+            keys = {role: load_public_keys(Path(path)) for role, path in args.role_key}
+            if len(receipts) != len(args.receipt) or len(keys) != len(args.role_key):
+                raise ValueError("Duplicate role")
+            result = evaluate_remediation(args.advisory, cve_id=args.cve_id,
+                registry=args.expected_registry, repo=args.expected_repo,
+                deployment=args.deployment, artifact=args.artifact, receipts=receipts, keys=keys)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid remediation input.")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return {"SUPPORTED": EXIT_OK, "CONTRADICTED": EXIT_VERDICT_CONTRADICTED,
+                "NOT_ESTABLISHED": EXIT_VERDICT_ABSTAINED}[result["remediation_verdict"]]
 
     if args.cmd in ("sign-artifact-verdict", "verify-artifact-verdict"):
         from vata_sentinel.applicability import read_gate_json

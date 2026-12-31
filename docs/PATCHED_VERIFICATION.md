@@ -85,3 +85,9 @@ vata-sentinel verify-deployment-evidence deployment-pack.json \
 - **Unbound inputs.** The combiner does not bind the mcp-authscan endpoint to the artifact. Every deployment pack lists `deployment.artifact_binding` in `not_checked`.
 - **Caller-asserted source fields.** C2 compares shipped file hashes with blobs read from the local git commit, and C3 runs `git merge-base --is-ancestor` and hashes the fix-manifest blobs at the candidate commit. Two caller-controlled gaps were closed: a missing `source.repo_url` now yields `UNKNOWN` (`SOURCE_REPO_MISSING`), and `source.ignore_artifact_paths` no longer removes files from the E2 comparison. The repository URL is still a string in the evidence bundle; the local clone's remote is not checked. The registry digest in the evidence bundle is saved registry metadata supplied with the bundle, not fetched by the tool.
 - **C1 limit.** `ARCHIVE_MATCH` means the retained archive matches the digest recorded in the evidence bundle.
+
+## Remediation closure
+
+For a separate offline closure eligibility decision over the patched
+verdict, independent review and deployment-binding receipts, see
+[Independent remediation assurance](REMEDIATION_ASSURANCE.md).

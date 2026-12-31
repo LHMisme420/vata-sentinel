@@ -277,3 +277,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 ### Artifact-bound verdicts
 
 Bind an existing reviewed security verdict to the exact artifact SHA-256, assessment SHA-256, source registry, claim and expiry. Verify the binding offline against pinned reviewer keys and independent registry/claim expectations. See [Artifact-bound verdicts](docs/ARTIFACT_VERDICTS.md).
+
+### Independent remediation assurance
+
+`verify-remediation` evaluates whether current, separately pinned
+patched-artifact, independent-review and deployment-binding attestations
+support closing a specific remediation claim. The command is offline and
+does not test vulnerabilities or change incident state.
+See [the remediation assurance guide](docs/REMEDIATION_ASSURANCE.md).
