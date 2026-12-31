@@ -84,6 +84,14 @@ def evaluate_action(
     Never invoke this with a model-generated alert or model-controlled trust
     anchors. The caller must enforce the receipt before any actual action.
     """
+    return _evaluate_action(alert, review, decision, trusted_public_keys,
+                            now=now, freshness_policy=freshness_policy,
+                            verifier=verify_signed_report)
+
+
+def _evaluate_action(alert, review, decision, trusted_public_keys, *,
+                     now, freshness_policy, verifier):
+    """Internal shared gate; public entry points select their own verifier."""
     clock = now if now is not None else datetime.now(timezone.utc)
     if clock.tzinfo is None or clock.utcoffset() is None:
         raise ValueError("Clock must be timezone-aware")
@@ -149,7 +157,7 @@ def evaluate_action(
     except (ValueError, TypeError, OverflowError):
         return finish("VERIFICATION_FAILED", "INVALID_REVIEW_SCHEMA")
     try:
-        verified = verify_signed_report(review, trusted_public_keys)
+        verified = verifier(review, trusted_public_keys)
     except (ValueError, TypeError, OverflowError):
         return finish("VERIFICATION_FAILED", "REVIEW_VERIFICATION_FAILED")
     if not verified.valid:

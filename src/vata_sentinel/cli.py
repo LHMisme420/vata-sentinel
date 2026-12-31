@@ -444,6 +444,12 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--freshness-policy", type=Path, help="Trusted evidence freshness policy JSON.")
     gate.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
 
+    pq = sub.add_parser("gate-reauthorize", help="Reauthorize a decision using a fresh ML-DSA-65 review.")
+    pq.add_argument("alert", type=Path, help="Trusted incident scope JSON.")
+    pq.add_argument("review", type=Path, help="Fresh ML-DSA-65 signed review JSON.")
+    pq.add_argument("--policy", type=Path, required=True, help="Trusted recovery epoch, pinned ML-DSA keys and freshness limits.")
+    pq.add_argument("--decision", required=True, choices=["CLOSE", "CONTAIN", "INVESTIGATE"])
+
     init_overrides = sub.add_parser("init-override-ledger", help="Explicitly initialize single-use override state.")
     init_overrides.add_argument("ledger", type=Path)
     migration = sub.add_parser("migrate-override-ledger", help="Non-destructively upgrade existing override ledger state.")
@@ -842,6 +848,21 @@ def main(argv: list[str] | None = None) -> int:
                 "INVALID_INPUT": EXIT_INVALID_INPUT, "VERIFICATION_FAILED": EXIT_VERIFICATION_FAILED,
                 "LEDGER_ERROR": EXIT_RUNTIME_ERROR}[result["status"]]
 
+
+    if args.cmd == "gate-reauthorize":
+        from vata_sentinel.applicability import read_gate_json
+        from vata_sentinel.reauthorization import evaluate_reauthorization
+
+        try:
+            result = evaluate_reauthorization(
+                read_gate_json(args.alert), read_gate_json(args.review),
+                args.decision, read_gate_json(args.policy))
+        except (OSError, ValueError, TypeError, OverflowError):
+            return _emit_cli_error(EXIT_INVALID_INPUT, "Invalid reauthorization input.")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return {"ALLOW": EXIT_OK, "REVIEW_REQUIRED": EXIT_VERDICT_ABSTAINED,
+                "INVALID_INPUT": EXIT_INVALID_INPUT,
+                "VERIFICATION_FAILED": EXIT_VERIFICATION_FAILED}[result["status"]]
 
     if args.cmd == "gate-action":
         from vata_sentinel.applicability import evaluate_action, read_gate_json

@@ -37,7 +37,10 @@ Documentation = "https://github.com/LHMisme420/vata-sentinel/tree/main/docs"
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "cryptography>=50.0.0",
 ]
+# Optional ML-DSA recovery support (legacy verification remains unchanged).
+pq = ["cryptography>=50.0.0"]
 # Optional platform integrations. Sentinel runs them as isolated subprocesses and requires the
 # installed distributions (never source checkouts). Standalone offline installs do not need them.
 platform = [
