@@ -1,0 +1,15 @@
+name: Publish Sentinel 0.10.0
+on:
+  push:
+    branches: [release/v0.10.0]
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: "0.10.0"
+      title: "VATA Sentinel v0.10.0 — Independent Remediation Assurance"
+      notes: "Adds offline remediation closure eligibility based on current, scoped, separately pinned patched-artifact, independent-review and deployment-binding evidence. Actual CVE-2026-150238 advisory-only replay blocks closure; this does not establish exploitability or the absence of a fix. Includes wheel, source distribution and SHA-256 manifest. See CHANGELOG.md. GitHub-only publication."
