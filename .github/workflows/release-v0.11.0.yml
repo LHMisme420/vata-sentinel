@@ -1,0 +1,15 @@
+name: Publish Sentinel 0.11.0
+on:
+  push:
+    branches: [release/v0.11.0]
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: "0.11.0"
+      title: "VATA Sentinel v0.11.0 — ML-DSA Decision Reauthorization"
+      notes: "Adds opt-in ML-DSA-65 security decision reauthorization using a separately pinned recovery policy, post-epoch evidence freshness and deterministic scope checks. Legacy Ed25519 verification remains unchanged. Supports controlled recovery validation; does not establish evidence truth or recovery from an actual compromise. Includes wheel, source distribution and SHA-256 manifest. GitHub-only publication."

@@ -24,11 +24,11 @@ Requires Python 3.11 or newer.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install "vata-sentinel[platform]>=0.10.0"
+python3 -m pip install "vata-sentinel[platform]>=0.11.0"
 vata-sentinel --version
 ```
 
-This installs 0.10.0 or later when available on PyPI. If that version is not yet published on PyPI, install the GitHub release wheel after checking its `SHA256SUMS`. To pin an exact PyPI release, use `==` with that version.
+This installs 0.11.0 or later when available on PyPI. If that version is not yet published on PyPI, install the GitHub release wheel after checking its `SHA256SUMS`. To pin an exact PyPI release, use `==` with that version.
 
 The `platform` extra installs [MCP-SIU](https://github.com/LHMisme420/mcp-siu) and [MCP AuthScan](https://github.com/LHMisme420/mcp-authscan), which analyze traffic and verify scanner reports. Without it, claims that depend on them stay `NOT_ESTABLISHED`.
 

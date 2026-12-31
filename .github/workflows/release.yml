@@ -75,8 +75,8 @@ jobs:
           test -f "dist/vata_sentinel-${RELEASE_VERSION}-py3-none-any.whl"
           test -f "dist/vata_sentinel-${RELEASE_VERSION}.tar.gz"
           python -m venv "$RUNNER_TEMP/sentinel-release-venv"
-          "$RUNNER_TEMP/sentinel-release-venv/bin/python" -m pip install "dist/vata_sentinel-${RELEASE_VERSION}-py3-none-any.whl"
-          (cd "$RUNNER_TEMP"; sentinel="$RUNNER_TEMP/sentinel-release-venv/bin/vata-sentinel"; "$sentinel" verify-remediation --help; "$sentinel" gate-action --help | grep -- --freshness-policy; "$sentinel" gate-override --help | grep -- --freshness-policy; "$sentinel" init-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" migrate-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" override-metrics "$RUNNER_TEMP/override-smoke.sqlite" --rapid-seconds 3 --burst-count 40 --burst-window-seconds 180; "$sentinel" demo --out-dir "$RUNNER_TEMP/sentinel-demo")
+          "$RUNNER_TEMP/sentinel-release-venv/bin/python" -m pip install "dist/vata_sentinel-${RELEASE_VERSION}-py3-none-any.whl[pq]"
+          (cd "$RUNNER_TEMP"; sentinel="$RUNNER_TEMP/sentinel-release-venv/bin/vata-sentinel"; "$sentinel" gate-reauthorize --help; "$sentinel" verify-remediation --help; "$sentinel" gate-action --help | grep -- --freshness-policy; "$sentinel" gate-override --help | grep -- --freshness-policy; "$sentinel" init-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" migrate-override-ledger "$RUNNER_TEMP/override-smoke.sqlite"; "$sentinel" override-metrics "$RUNNER_TEMP/override-smoke.sqlite" --rapid-seconds 3 --burst-count 40 --burst-window-seconds 180; "$sentinel" demo --out-dir "$RUNNER_TEMP/sentinel-demo")
           (cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
