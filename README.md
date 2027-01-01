@@ -282,7 +282,7 @@ Bind an existing reviewed security verdict to the exact artifact SHA-256, assess
 
 `verify-remediation` evaluates whether current, separately pinned
 patched-artifact, independent-review and deployment-binding attestations
-support closing a specific remediation claim. The command is offline and
+support closing a specific remediation claim for a published CVE or reviewed GHSA. The command is offline and
 does not test vulnerabilities or change incident state.
 See [the remediation assurance guide](docs/REMEDIATION_ASSURANCE.md).
 

@@ -410,7 +410,9 @@ def main(argv: list[str] | None = None) -> int:
 
     rem = sub.add_parser("verify-remediation", help="Offline: evaluate evidence-qualified remediation closure.")
     rem.add_argument("advisory", type=Path)
-    rem.add_argument("--cve-id", required=True)
+    rem_id = rem.add_mutually_exclusive_group(required=True)
+    rem_id.add_argument("--cve-id", help="Published CVE identifier.")
+    rem_id.add_argument("--ghsa-id", help="Published reviewed GitHub advisory identifier.")
     rem.add_argument("--expected-registry", required=True)
     rem.add_argument("--expected-repo", required=True)
     rem.add_argument("--deployment")
@@ -772,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
             keys = {role: load_public_keys(Path(path)) for role, path in args.role_key}
             if len(receipts) != len(args.receipt) or len(keys) != len(args.role_key):
                 raise ValueError("Duplicate role")
-            result = evaluate_remediation(args.advisory, cve_id=args.cve_id,
+            result = evaluate_remediation(args.advisory, cve_id=args.cve_id, ghsa_id=args.ghsa_id,
                 registry=args.expected_registry, repo=args.expected_repo,
                 deployment=args.deployment, artifact=args.artifact, receipts=receipts, keys=keys)
         except (OSError, ValueError, TypeError, KeyError, OverflowError):

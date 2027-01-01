@@ -13,17 +13,25 @@ from vata_sentinel.patched_verification import sign_patched_verdict, CHECK_SCHEM
 NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
 EXPIRY = "2027-01-02T00:00:00Z"
 
-@pytest.fixture
-def case(tmp_path):
+@pytest.fixture(params=["CVE", "GHSA"])
+def case(tmp_path, request):
     def write(name, data):
         p = tmp_path / name
         p.write_text(json.dumps(data))
         return p
-    adv = write("cve.json", {"cveMetadata": {"cveId": "CVE-2026-99999", "state": "PUBLISHED"}})
+    identifier = "CVE-2026-99999" if request.param == "CVE" else "GHSA-xxxx-vvvv-wwww"
+    id_field = "cve_id" if request.param == "CVE" else "ghsa_id"
+    metadata = ({"cveMetadata": {"cveId": identifier, "state": "PUBLISHED"}}
+                if request.param == "CVE" else
+                {"ghsa_id": identifier, "cve_id": None, "type": "reviewed",
+                 "published_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-02T00:00:00Z",
+                 "withdrawn_at": None, "identifiers": [{"type": "GHSA", "value": identifier}]})
+    adv = write("advisory.json", metadata)
     artifact = tmp_path / "artifact"
     artifact.write_bytes(b"synthetic inert artifact")
-    kwargs = dict(cve_id="CVE-2026-99999", registry="https://example.invalid",
+    kwargs = dict(registry="https://example.invalid",
                   repo="https://git.example.invalid/repo", deployment="lab-1", artifact=artifact, now=NOW)
+    kwargs[id_field] = identifier
     draft = evaluate_remediation(adv, **kwargs)
     receipts, keys, private = {}, {}, {}
     for role in ROLES:
@@ -35,7 +43,7 @@ def case(tmp_path):
         if role == "patched_artifact":
             check = {"schema": CHECK_SCHEMA, "c1": {"artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
                 "artifact_digest_original": None}, "expected_registry": kwargs["registry"],
-                "advisory_id": kwargs["cve_id"], "evidence_sha256": hashlib.sha256(canonical_json_bytes(json.loads(evidence.read_text()))).hexdigest(),
+                "advisory_id": identifier, "evidence_sha256": hashlib.sha256(canonical_json_bytes(json.loads(evidence.read_text()))).hexdigest(),
                 "advisory_sha256": "a"*64, "patched_verdict": "PATCHED_SUPPORTED", "pr12_verdict": "SUPPORTED",
                 "expected_repo": kwargs["repo"], "c2": {"source_commit": "a"*40},
                 "c3": {"fix_commit": "b"*40}, "evidence_class": "E2"}
@@ -115,3 +123,51 @@ def test_explicit_contradiction(case):
         private_key_b64=private[role], key_id=role, now=NOW)
     p.write_text(json.dumps(rec))
     assert run(case)["remediation_verdict"] == "CONTRADICTED"
+
+def test_ghsa_rejects_invalid_metadata(tmp_path):
+    ghsa = "GHSA-xxxx-vvvv-wwww"
+    valid = {"ghsa_id": ghsa, "cve_id": None, "type": "reviewed",
+             "published_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-02T00:00:00Z",
+             "withdrawn_at": None, "identifiers": [{"type": "GHSA", "value": ghsa}],
+             "source_code_location": "https://github.com/example/project"}
+    path = tmp_path / "advisory.json"
+    kw = {"ghsa_id": ghsa, "registry": "https://pypi.org", "repo": valid["source_code_location"], "now": NOW}
+    path.write_text(json.dumps(valid))
+    result = evaluate_remediation(path, **kw)
+    assert result["scope"]["ghsa_id"] == ghsa
+    assert result["advisory_updated_at"] == valid["updated_at"]
+    assert result["remediation_verdict"] == "NOT_ESTABLISHED"
+    for edit in (
+        {"ghsa_id": "GHSA-xxxx-vvvv-2222"},
+        {"type": "unreviewed"},
+        {"withdrawn_at": "2026-12-03T00:00:00Z"},
+        {"published_at": None},
+        {"updated_at": "2026-11-01T00:00:00Z"},
+        {"updated_at": "2027-01-01T00:00:00Z"},
+        {"identifiers": []},
+        {"identifiers": [{"type": "GHSA", "value": "GHSA-xxxx-vvvv-2222"}]},
+        {"identifiers": valid["identifiers"] * 2},
+        {"source_code_location": "https://github.com/example/other"},
+    ):
+        path.write_text(json.dumps(valid | edit))
+        with pytest.raises(ValueError):
+            evaluate_remediation(path, **kw)
+    path.write_text(json.dumps({k:v for k,v in valid.items() if k != "withdrawn_at"}))
+    with pytest.raises(ValueError):
+        evaluate_remediation(path, **kw)
+    path.write_text(json.dumps(valid))
+    with pytest.raises(ValueError):
+        evaluate_remediation(path, **kw, cve_id="CVE-2026-99999")
+    with pytest.raises(ValueError):
+        evaluate_remediation(path, **(kw | {"ghsa_id": None}))
+
+
+def test_scope_keeps_legacy_cve_claim_identity(case):
+    adv, kw, _, _, _ = case
+    result = run(case)
+    id_field = "cve_id" if "cve_id" in kw else "ghsa_id"
+    expected = {id_field: kw[id_field], "advisory_sha256": hashlib.sha256(adv.read_bytes()).hexdigest(),
+                "registry": kw["registry"], "repo": kw["repo"], "deployment": kw["deployment"]}
+    assert result["scope"] == expected
+    digest = hashlib.sha256(canonical_json_bytes(expected)).hexdigest()
+    assert result["checks"]["patched_artifact"]["expected_claim"] == f"remediation-v1:{digest}:patched_artifact"

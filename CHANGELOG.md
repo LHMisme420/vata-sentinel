@@ -4,6 +4,9 @@ All notable changes to VATA Sentinel are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Reviewed, non-withdrawn GHSA records are accepted by the offline remediation gate via `--ghsa-id`, including GHSA-only advisories. Existing CVE scopes and signed claim identifiers remain unchanged.
+
 ## [0.11.0] - 2026-12-31
 
 ### Added

@@ -1,0 +1,109 @@
+{
+  "advisory_sha256": "a94c79a997b64c0e10fdeb19f34747a33f371ec8bac46e3f53bedae8c39bdb43",
+  "advisory_url": "https://api.github.com/advisories/GHSA-vqqp-x5qm-5qp4",
+  "cases": [
+    {
+      "filename": "fastmcp-4.1.2-py3-none-any.whl",
+      "gate_receipt": {
+        "advisory_updated_at": "2026-10-23T21:31:31Z",
+        "artifact_sha256": "3d5eddfe624b002ebcf202d5a55ff13bdce6925ce58bfcaeb28bc2e3bbee1830",
+        "checks": {
+          "deployment_binding": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:deployment_binding",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          },
+          "independent_review": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:independent_review",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          },
+          "patched_artifact": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:patched_artifact",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          }
+        },
+        "closure_eligible": false,
+        "evaluated_at": "2027-01-01T11:25:51.040785+00:00",
+        "limitations": [
+          "Attestations are not independently generated assessments.",
+          "Distinct keys and evidence bytes do not prove organizational or source independence.",
+          "Trusted policy must establish reviewer authority and acquisition provenance.",
+          "No runtime verification, vulnerability test or security guarantee is performed."
+        ],
+        "reasons": [],
+        "remediation_verdict": "NOT_ESTABLISHED",
+        "schema": "vata-remediation-assurance-v1",
+        "scope": {
+          "advisory_sha256": "a94c79a997b64c0e10fdeb19f34747a33f371ec8bac46e3f53bedae8c39bdb43",
+          "deployment": null,
+          "ghsa_id": "GHSA-vqqp-x5qm-5qp4",
+          "registry": "https://pypi.org",
+          "repo": "https://github.com/PrefectHQ/fastmcp"
+        }
+      },
+      "package": "fastmcp",
+      "registry_metadata_url": "https://pypi.org/pypi/fastmcp/4.1.2/json",
+      "registry_sha256_match": true
+    },
+    {
+      "filename": "fastmcp_slim-4.1.2-py3-none-any.whl",
+      "gate_receipt": {
+        "advisory_updated_at": "2026-10-23T21:31:31Z",
+        "artifact_sha256": "58a4e547a0f85cfee2d2219677ed31c0f1c4911741a5c91a1ee5fbf69dde35fa",
+        "checks": {
+          "deployment_binding": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:deployment_binding",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          },
+          "independent_review": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:independent_review",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          },
+          "patched_artifact": {
+            "expected_claim": "remediation-v1:c5b772265f2b1ea1f0560d0929cc15896404cedcb61ce966498004d282c119d6:patched_artifact",
+            "reasons": [
+              "MISSING_DEPLOYMENT_ARTIFACT_RECEIPT_OR_PINNED_KEY"
+            ],
+            "verdict": "NOT_ESTABLISHED"
+          }
+        },
+        "closure_eligible": false,
+        "evaluated_at": "2027-01-01T11:25:51.172626+00:00",
+        "limitations": [
+          "Attestations are not independently generated assessments.",
+          "Distinct keys and evidence bytes do not prove organizational or source independence.",
+          "Trusted policy must establish reviewer authority and acquisition provenance.",
+          "No runtime verification, vulnerability test or security guarantee is performed."
+        ],
+        "reasons": [],
+        "remediation_verdict": "NOT_ESTABLISHED",
+        "schema": "vata-remediation-assurance-v1",
+        "scope": {
+          "advisory_sha256": "a94c79a997b64c0e10fdeb19f34747a33f371ec8bac46e3f53bedae8c39bdb43",
+          "deployment": null,
+          "ghsa_id": "GHSA-vqqp-x5qm-5qp4",
+          "registry": "https://pypi.org",
+          "repo": "https://github.com/PrefectHQ/fastmcp"
+        }
+      },
+      "package": "fastmcp-slim",
+      "registry_metadata_url": "https://pypi.org/pypi/fastmcp-slim/4.1.2/json",
+      "registry_sha256_match": true
+    }
+  ],
+  "scope": "Actual registry artifact hashes and advisory record; no deployment or signed independent reviews supplied; no package execution or vulnerability testing."
+}

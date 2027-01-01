@@ -8,7 +8,7 @@ a target, performs vulnerability testing, or independently judges an assessment.
 ## Required evidence
 
 Three current, separately pinned attestations must refer to the same exact
-artifact bytes, published CVE record revision, registry, repository and deployment:
+artifact bytes, published CVE or reviewed GitHub advisory (GHSA) record revision, registry, repository and deployment:
 
 | Role | Required signed record and retained evidence |
 | --- | --- |
@@ -57,6 +57,40 @@ deployment evidence and adequacy of assessment coverage. The gate does not
 establish runtime state from a local file or guarantee future security.
 The existing patched-verdict checks are not rerun by this gate; it verifies
 the signed attestation and its evidence binding.
+
+## GHSA coverage
+
+For a reviewed public GitHub Global Security Advisory REST JSON record use
+`--ghsa-id` instead of `--cve-id`. Supply exactly one identifier. The gate
+requires matching GHSA metadata and identifier, publication/revision times,
+reviewed status and an explicit non-withdrawn status. If the record declares a
+source repository, it must match the trusted repository (ignoring a trailing
+slash). A linked CVE is not required. GHSA claims bind to the exact advisory
+bytes and GHSA identity; existing CVE claim IDs are unchanged.
+
+The same three signed, separately pinned evidence roles are required.
+A public record alone cannot authorize closure. The gate does not authenticate
+the source of a local advisory file; obtain it through trusted acquisition.
+
+Actual example: [GHSA-vqqp-x5qm-5qp4](https://github.com/advisories/GHSA-vqqp-x5qm-5qp4)
+(FastMCP). The advisory has no assigned CVE and requires both a patched
+version and appropriate issuer configuration. Retrieve the public global
+advisory JSON from GitHub's REST API, then run:
+
+```sh
+vata-sentinel verify-remediation fastmcp-ghsa.json \
+  --ghsa-id GHSA-vqqp-x5qm-5qp4 \
+  --expected-registry https://pypi.org \
+  --expected-repo https://github.com/PrefectHQ/fastmcp
+```
+
+Advisory-only CLI replay returned exit 4 (`NOT_ESTABLISHED`). The actual
+FastMCP and FastMCP-Slim 4.1.2 wheels were also independently downloaded and
+their SHA-256 digests matched PyPI metadata. Both exact artifacts were supplied
+to the gate, which returned `NOT_ESTABLISHED` for each. See the
+[retained artifact-bound replays](evidence/GHSA-vqqp-x5qm-5qp4-remediation.json).
+Release integrity is not an operational assessment; the result does not
+show that the patch fails.
 
 ## Actual advisory case: CVE-2026-150238
 
