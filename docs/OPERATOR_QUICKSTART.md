@@ -13,7 +13,7 @@ For supervised real-world evaluation, start with the [operational pilot guide](P
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
-python3 -m pip install "vata-sentinel[platform]>=0.11.0"
+python3 -m pip install "vata-sentinel[platform]>=0.12.0"
 vata-sentinel --version
 ```
 The `platform` extra installs the integrations into the same environment as Sentinel (`mcp-siu>=0.29.0`, `mcp-authscan>=1.1.62`). Source checkouts of those tools are not used. To pin a release, install the wheel from the [releases page](https://github.com/LHMisme420/vata-sentinel/releases) after checking it against that release's `SHA256SUMS`.

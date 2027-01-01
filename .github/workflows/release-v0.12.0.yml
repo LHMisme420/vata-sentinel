@@ -1,0 +1,15 @@
+name: Publish Sentinel 0.12.0
+on:
+  push:
+    branches: [release/v0.12.0]
+permissions:
+  contents: read
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: "0.12.0"
+      title: "VATA Sentinel v0.12.0 — GHSA Remediation Assurance"
+      notes: "Extends the offline remediation closure gate to reviewed, non-withdrawn GHSA records, including GHSA-only advisories. Existing CVE claim scopes remain compatible. Advisory and artifact evidence alone do not establish runtime remediation or deployment closure. Includes wheel, source distribution and SHA-256 manifest. GitHub-only publication."
